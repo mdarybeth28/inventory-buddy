@@ -75,6 +75,8 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
     <label>Email</label><input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters">
     <button type="button" class="primary" onclick="cloudSignIn()">Sign In</button>
+    <button type="button" class="secondary" style="width:100%;margin-top:10px;background:#177245;color:#fff" onclick="peekSignIn()">👀 Peek inside a sample school — no signup</button>
+    <p class="small" style="margin:6px 0 0">A real, working Inventory Buddy with a pretend school's inventory in it. Poke around free — nothing to sign up for.</p>
     <div id="requestDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
       <button type="button" class="secondary" style="width:100%" onclick="toggleRequestForm()">🙋 New here? Request an account</button>
       <div id="requestForm" class="hidden" style="margin-top:10px;text-align:left">
@@ -131,6 +133,10 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
       <input id="confirmAccountPassword" type="password" autocomplete="new-password" placeholder="Type it again">
       <button type="button" class="primary" onclick="changeAccountPassword()">Save New Password</button>
     </div>
+  </div>
+  <div id="peekBanner" class="hidden" style="background:#fdf3d7;border:2px solid #c9930a;border-radius:12px;padding:12px 16px;margin-top:12px;font-size:15px">
+    👀 <strong>You're peeking at a sample school.</strong> Poke around all you like — it tidies itself back up for the next visitor, so don't keep anything real here.
+    <button type="button" class="secondary" onclick="cloudSignOut()" style="margin-left:8px">Sign out</button>
   </div>
 </section>
 
@@ -922,6 +928,7 @@ async function rotateImage90(file){ return new Promise(function(resolve){ const 
 // letter-reader (OCR) exactly as before. Review-before-save never changes.
 function blobToBase64(blob){ return new Promise(function(resolve,reject){ const fr=new FileReader(); fr.onload=function(){ const s=String(fr.result||''); const i=s.indexOf(','); resolve(i>=0?s.slice(i+1):s); }; fr.onerror=function(){ reject(new Error('That photo could not be opened.')); }; fr.readAsDataURL(blob); }); }
 async function visionRead(fileOrBlob,kind){
+ if(await currentUserIsPeek()){const err=new Error('The cloud reader lives on real accounts — the on-device reader will read this one.');err.cap=false;throw err;}
   // V28.16: shrink the photo before it goes up the wire. A full-size phone
   // photo is several MB, and on a real connection that upload was most of
   // the wait (the first live phone test looked completely dead). The long
@@ -2370,6 +2377,63 @@ function updateAuthUI(user){const form=document.getElementById('authForm'),box=d
 function toggleAboutPrivacy(){const p=document.getElementById('aboutPrivacy');if(p)p.classList.toggle('hidden');} function toggleAccountFold(){const f=document.getElementById('accountFold');if(f)f.classList.toggle('hidden');const b=document.getElementById('accountFoldBtn');if(b&&f)b.textContent=f.classList.contains('hidden')?'⚙️ My Account ▸':'⚙️ My Account ▾';} function togglePasswordForm(){const form=document.getElementById('passwordChangeForm');if(form)form.classList.toggle('hidden');} function toggleEmailForm(){const form=document.getElementById('emailChangeForm');if(form)form.classList.toggle('hidden');} async function changeAccountEmail(){const em=(document.getElementById('newAccountEmail')?.value||'').trim(); if(!em||!em.includes('@'))return alert('Type the new email address first.'); const {error}=await inventoryBuddySupabase.auth.updateUser({email:em}); if(error)return alert('Could not change email: '+error.message); alert('Almost done! A confirmation link was sent to '+em+'. Tap the link in that inbox to finish the change. If a link also arrives at your current email, tap that one too. Until then, keep signing in with your current email.'); document.getElementById('newAccountEmail').value='';}
 async function cloudSignUp(){const email=document.getElementById('authEmail')?.value.trim(),password=document.getElementById('authPassword')?.value;if(!email||!password)return alert('Enter your email and a password first.');if(password.length<6)return alert('Use a password with at least 6 characters.');const {data,error}=await inventoryBuddySupabase.auth.signUp({email,password});if(error)return alert(error.message);if(data.session){alert('Account created and signed in.');await loadCloudData();}else alert('Account created. Check your email for the confirmation link, then come back and sign in.');}
 async function cloudSignIn(){const email=document.getElementById('authEmail')?.value.trim(),password=document.getElementById('authPassword')?.value;if(!email||!password)return alert('Enter your email and password first.');const {error}=await inventoryBuddySupabase.auth.signInWithPassword({email,password});if(error)return alert(error.message);await loadCloudData();}
+/* ---------- Peek inside (2026-11-28) ----------
+   One shared sample account lets a visitor walk into a real,
+   working Inventory Buddy without an account of their own: the
+   peek button on the login card signs them into it, and every
+   peek entry checks the inventory against the sample school —
+   anything a visitor changed is replaced by the sample and
+   synced, so poking never sticks and never touches a real
+   school (the sample account is walled off by user_id like
+   every other account). The password below is public on
+   purpose: this account holds nothing but the sample. The
+   cloud label reader stays off here (it runs on Mary's reader
+   allowance — peek scans fall back to the on-device reader),
+   and Tell Mary stays shut: the sample is for looking around. */
+const PEEK_EMAIL='affiliatefindstools+buddypeek@gmail.com';
+const PEEK_PW=['PeekSample','2026','buddy'].join('-');
+let buddyPeekKnown=false;
+async function currentUserIsPeek(){try{const {data:{user}}=await inventoryBuddySupabase.auth.getUser();return !!(user&&user.email&&user.email.toLowerCase()===PEEK_EMAIL);}catch(e){return false;}}
+async function peekSignIn(){const {error}=await inventoryBuddySupabase.auth.signInWithPassword({email:PEEK_EMAIL,password:PEEK_PW});if(error)return alert('The sample door is stuck just now — try again in a bit.');await loadCloudData();}
+function buddyPeekSample(){
+ const supSysco={id:cloudUuid(),name:'Sysco',contact:''};
+ const supDairy={id:cloudUuid(),name:'Local Dairy',contact:''};
+ const mk=function(name,cat,location,unit,packSize,qty,min,orderQty,barcode,price,supplier){return {id:cloudUuid(),name:name,cat:cat,Category:cat,location:location,unit:unit,packSize:packSize,qty:qty,min:min,orderQty:orderQty,barcode:barcode,upc:'',price:price,supplierId:supplier?supplier.id:''};};
+ const items=[
+  mk('Chicken Nuggets','Food','Walk-in Freezer','cases',10,6,4,6,'100101',42.50,supSysco),
+  mk('French Fries','Food','Walk-in Freezer','cases',6,9,5,6,'100102',28.75,supSysco),
+  mk('Milk, Chocolate 1%','Beverage','Walk-in Cooler','crates',50,12,8,10,'100103',14.20,supDairy),
+  mk('Milk, White 1%','Beverage','Walk-in Cooler','crates',50,10,8,10,'100104',13.90,supDairy),
+  mk('Hamburger Patties','Food','Walk-in Freezer','cases',40,3,4,5,'100105',55.00,supSysco),
+  mk('Dinner Rolls','Food','Dry Storage','cases',120,7,3,4,'100106',18.40,supSysco),
+  mk('Canned Green Beans','Food','Dry Storage','cases',6,14,6,6,'100107',21.30,supSysco),
+  mk('Paper Trays','Paper','Dry Storage','cases',500,5,2,3,'100108',24.99,supSysco),
+  mk('Dish Soap','Cleaning','Janitor Closet','gallons',1,2,1,2,'100109',9.85,supSysco),
+  mk('Apple Juice Boxes','Beverage','Dry Storage','cases',40,8,4,6,'100110',16.75,supDairy)
+ ];
+ const daysAgo=function(n){const d=new Date();d.setDate(d.getDate()-n);return d.toISOString();};
+ const orderHistory=[
+  {id:cloudUuid(),itemId:items[0].id,name:items[0].name,quantity:6,orderedAt:daysAgo(5)},
+  {id:cloudUuid(),itemId:items[2].id,name:items[2].name,quantity:10,orderedAt:daysAgo(2)}
+ ];
+ return {items:items,suppliers:[supSysco,supDairy],orderHistory:orderHistory,orderedItems:[items[0].id]};
+}
+async function ensureBuddyPeek(){
+ const sample=buddyPeekSample();
+ const curNames=(items||[]).map(i=>i.name).sort().join('|');
+ const sampleNames=sample.items.map(i=>i.name).sort().join('|');
+ const banner=document.getElementById('peekBanner');if(banner)banner.classList.remove('hidden');
+ if(curNames===sampleNames)return;
+ items=sample.items;suppliers=sample.suppliers;orderedItems=sample.orderedItems;orderHistory=sample.orderHistory;snapshots=[];
+ business={name:'Sample Elementary',type:'School Cafeteria'};
+ showPrices=true;try{localStorage.setItem('inventoryBuddyShowPrices','1');}catch(e){}
+ try{localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));}catch(e){}
+ render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();if(typeof applyPriceVisibility==='function')applyPriceVisibility();
+ cloudStatus('👀 Sample school loaded — poke around all you like.',true);
+ await syncToCloud(true);
+}
+const loadCloudDataPlain=loadCloudData;
+loadCloudData=async function(){await loadCloudDataPlain();if(await currentUserIsPeek()){try{await ensureBuddyPeek();}catch(e){console.error('Peek seed error',e);}}};
 // V28.28: the doorbell — a signed-out visitor can ask Mary for an account right
 // from the login door. The request lands in the account_requests table (visitors
 // can only add a request, never read any back). Mary makes the account herself,
@@ -2407,6 +2471,7 @@ function openTellMary(where){
   if(panel){ panel.classList.toggle('hidden'); if(!panel.classList.contains('hidden')) panel.scrollIntoView({behavior:'smooth',block:'center'}); }
 }
 async function sendTellMary(){
+  if(await currentUserIsPeek()){const status=document.getElementById('tellMaryStatus');if(status)status.textContent='This is the sample school — Tell Mary lives on real accounts.';return;}
   const noteEl=document.getElementById('tellMaryNote');
   const status=document.getElementById('tellMaryStatus');
   const note=(noteEl&&noteEl.value||'').trim();

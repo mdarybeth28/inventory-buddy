@@ -387,7 +387,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.31</div>
+<div class="card small no-print">Version 28.32</div>
 <section id="invPrint"></section>
 </main>
 
@@ -1374,7 +1374,7 @@ function renderMonthlyFast(){
   const q=(document.getElementById('monthlySearch')?.value||'').toLowerCase().trim();
   const data=items.filter(i=>!q||i.name.toLowerCase().includes(q)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(q)||String(i.location||'').toLowerCase().includes(q));
   box.innerHTML=data.length?`<table class="monthly-table"><thead><tr><th>Item</th><th>Unit</th><th>Count</th></tr></thead><tbody>`+
-    data.map(i=>`<tr><td><b>${esc(i.name)}</b><div class="small">${esc(i.cat)}</div></td><td>${esc(i.unit)}</td><td><input type="number" min="0" step="1" inputmode="numeric" value="${monthlyDraft[i.id]??i.qty}" onchange="monthlyDraft[${i.id}]=Math.max(0,Number(this.value)||0)"></td></tr>`).join('')+
+    data.map(i=>`<tr><td><b>${esc(i.name)}</b><div class="small">${esc(i.cat)}</div></td><td>${esc(i.unit)}</td><td><input type="number" min="0" step="0.01" inputmode="decimal" value="${monthlyDraft[i.id]??i.qty}" onchange="monthlyDraft[${i.id}]=Math.max(0,Number(this.value)||0)"></td></tr>`).join('')+
     `</tbody></table>`:'<p class="small">No inventory items found. Add items first.</p>';
 }
 

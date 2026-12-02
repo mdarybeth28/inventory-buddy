@@ -414,7 +414,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.34</div>
+<div class="card small no-print">Version 28.35</div>
 <section id="invPrint"></section>
 </main>
 
@@ -3378,13 +3378,15 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       +'2) <b>Walk your shelves with End of Month count</b> and scan each box — Buddy updates the counts on the list it is already holding.<br>'
       +'3) <b>Done — you are ready.</b> No counting to get started: your last count already did that work. Label photos are for new stock that lands between counts — snap a photo of each new case label and load the pile with <b>First Load</b>, in the Box Label section. If a photo can not be read, Buddy says so — it never guesses.</p>'
       +'<p class="small"><b>Three habits that save headaches:</b> take <b>one close photo per label</b>. A ⚠ on your review list just means take a second look — the code should be 6 numbers. And wait for <b>"☁️ Synced to the cloud"</b> before you close Buddy — if the walk-in kills your signal, keep Buddy open until it syncs.</p>'
-      +'<p class="small"><b>Bring a helper:</b> somebody at your school that you trust can sign in with your login and help you load — and later on, take out boxes as they get used up. Two sets of hands make the first load go twice as fast.</p>'
+      +'<p class="small"><b>Bring a helper:</b> your crew can count with you without their own accounts — and without your password. On the sign-in screen they tap <b>Join a team</b>, type your <b>team code</b> and just their first name. They see your items and counts and can help load and count. They can\'t delete anything, and they never see prices, settings, or month-end — those stay yours. Two sets of hands make the first load go twice as fast.</p>'
+      +'<p class="small"><b>Your team code &amp; PIN (owners):</b> your team code lives in <b>My Account</b>, under <b>Team &amp; Owner PIN</b>. Share it only with your own crew — and if it ever gets out, tap <b>Make a new code</b> there; the old one stops working right away. Your <b>Owner PIN</b> is set in the same place: once it\'s on, this device asks for it before showing prices, changing settings, or deleting, so a helper\'s phone can\'t wander into the owner parts.</p>'
       +'<p class="small"><b>Adding a case, day to day:</b> Box Label → <b>Scan Barcode</b>. A short card pops up — check the quantity, tap Save, and the scanner reopens for the next case. A brand-new case asks for its name once; after that, Buddy knows it by its barcode.</p>'
       +'<p class="small"><b>Using things up:</b> on the Inventory screen, <b>Scan Barcode to Use</b> takes out what you opened.</p>'
       +'<p class="small"><b>Finding things:</b> every search box (My Inventory, Count, Orders) finds an item by its <b>name</b>, its <b>item number</b>, or where it lives — type a location name like <b>freezer 1</b> and everything stored there comes up.</p>'
       +'<p class="small"><b>End of month:</b> End of Month mode walks you shelf by shelf and builds the pull sheet to turn in. Because your list is already in Buddy, this is the big time-saver — the count starts from your list instead of a blank sheet.</p>'
       +'<p class="small"><b>If a label or scan reads wrong:</b> do not fight with it. <b>Send the picture to Mary privately</b> — a screenshot of what it showed you, plus a photo of the label — with <b>Reach Mary</b> (in My Account) or by text or email. Please do <b>not</b> post label photos in the Facebook group: labels can carry your school\'s account numbers. Sending it to Mary is what she needs to fix it. Your paperwork stays yours — she does not keep it, and she never shares your information.</p>'
       +'<p class="small"><b>Prices &amp; values (only if your school uses them):</b> most schools leave this off. If your office works from a price list, turn on <b>Prices &amp; Values</b> in <b>My Account</b> — then items can carry a price per case, and <b>Box Label → Load from a price-list spreadsheet</b> can read an Excel guide (item, item #, price, count) straight into your list. End of Month then totals what your shelves are worth. Barcodes are not in those files — Buddy learns each one the first time you scan that box.</p>'
+      +'<p class="small"><b>Counting part of a case?</b> Whole cases are just the plain number — 12 means 12. If you are counting part of a case, like half a box, first tick <b>Counting part of a case? Turn on decimals</b> on the count sheet, then type it like 1.5. Leave it unticked for whole cases and the keypad stays plain numbers.</p>'
       +'<p class="small"><b>Forgot your password?</b> On the sign-in screen, type your email and tap <b>Forgot password</b> — a link to set a new one comes to your email.</p>';
   }
   window.toggleHowToHome=function(){

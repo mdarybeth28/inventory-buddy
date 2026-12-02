@@ -87,18 +87,19 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
         <div id="joinStatus" class="small" style="margin-top:8px"></div>
       </div>
     </div>
-    <div id="requestDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
-      <button type="button" class="secondary" style="width:100%" onclick="toggleRequestForm()">🙋 New here? Request an account</button>
-      <div id="requestForm" class="hidden" style="margin-top:10px;text-align:left">
-        <p class="small" style="margin:0 0 8px">Tell Mary who you are and she will make your account and email your login. Nothing is created until she sets it up — this just sends her your info.</p>
-        <label>Your name</label><input id="reqName" type="text" autocomplete="name" placeholder="First and last name">
-        <label>Your email</label><input id="reqEmail" type="email" autocomplete="email" placeholder="you@example.com">
-        <label>Your school</label><input id="reqSchool" type="text" placeholder="School name">
-        <label>State</label><input id="reqState" type="text" placeholder="State">
-        <button type="button" class="primary" onclick="sendAccountRequest()">📨 Send my request</button>
-        <div id="requestStatus" class="small" style="margin-top:8px"></div>
+    <div id="storeButtons" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
+      <p class="small" style="margin:0 0 8px;text-align:center"><b>Get the app</b> — same Buddy, right on your phone's home screen.</p>
+      <div style="display:flex;gap:8px">
+        <a href="https://apps.apple.com/app/my-inventory-buddy/id6834149601" target="_blank" rel="noopener" style="flex:1;text-decoration:none"><button type="button" class="secondary" style="width:100%">🍎 App Store</button></a>
+        <a href="https://play.google.com/store/apps/details?id=com.marybethsfinds.inventorybuddy" target="_blank" rel="noopener" style="flex:1;text-decoration:none"><button type="button" class="secondary" style="width:100%">▶️ Google Play</button></a>
       </div>
     </div>
+    <div id="districtDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
+      <p class="small" style="margin:0 0 8px;text-align:left">New here? Pilot sign-ups closed December 1 — Buddy is now going into schools by district. Want a look first? Peek inside — and if you'd like it for your school, email me and we'll talk:</p>
+      <button type="button" class="secondary" style="width:100%;background:#177245;color:#fff" onclick="peekSignIn()">👀 Peek inside a sample school — no signup</button>
+      <a href="mailto:affiliatefindstools@gmail.com" style="text-decoration:none"><button type="button" class="secondary" style="width:100%;margin-top:8px">✉️ affiliatefindstools@gmail.com</button></a>
+    </div>
+  </div>
     <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💌 <a href="https://mary-beth-s-finds.kit.com/joinfree?from=buddy">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
   </div>
   <div id="teamBox" class="hidden" style="margin-top:10px">
@@ -414,7 +415,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.35</div>
+<div class="card small no-print">Version 28.37</div>
 <section id="invPrint"></section>
 </main>
 

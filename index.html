@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Inventory Buddy — V28.30</title>
+<title>Inventory Buddy — V28.33</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -65,7 +65,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
  body.print-inv #invPrint{display:block!important}
  body.print-inv #invPrint .card{box-shadow:none}
 }
-.doors{display:grid;grid-template-columns:1fr 1fr;gap:10px}.doors button{padding:16px 10px;font-size:17px;font-weight:700;line-height:1.3;color:#009e9b}.doors button small{display:block;font-size:11.5px;font-weight:400;opacity:.85;margin-top:3px;line-height:1.4;color:#007000}</style></head>
+.doors{display:grid;grid-template-columns:1fr 1fr;gap:10px}.doors button{padding:16px 10px;font-size:17px;font-weight:700;line-height:1.3;color:#009e9b}.doors button small{display:block;font-size:11.5px;font-weight:400;opacity:.85;margin-top:3px;line-height:1.4;color:#007000}body.team-mode .owner-act,body.pin-locked .owner-act{display:none!important}</style></head>
 <body><div id="appReady">✓ Ready</div>
 <header><h1>📦 Inventory Buddy</h1><div class="sub">School inventory, made simpler.</div></header>
 <main>
@@ -77,6 +77,16 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
     <button type="button" class="primary" onclick="cloudSignIn()">Sign In</button>
     <button type="button" class="secondary" style="width:100%;margin-top:10px;background:#177245;color:#fff" onclick="peekSignIn()">👀 Peek inside a sample school — no signup</button>
     <p class="small" style="margin:6px 0 0">A real, working Inventory Buddy with a pretend school's inventory in it. Poke around free — nothing to sign up for.</p>
+    <div id="teamDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
+      <button type="button" class="secondary" style="width:100%" onclick="toggleTeamForm()">👥 On a team? Join with a team code</button>
+      <div id="teamForm" class="hidden" style="margin-top:10px;text-align:left">
+        <p class="small" style="margin:0 0 8px">Your manager gives you a team code. Type it and just your first name — no email, no password.</p>
+        <label>Team code</label><input id="joinCode" type="text" autocomplete="off" placeholder="Example: K7P2QD" style="text-transform:uppercase">
+        <label>Your first name</label><input id="joinName" type="text" autocomplete="off" placeholder="First name">
+        <button type="button" class="primary" onclick="joinTeam()">Join my team</button>
+        <div id="joinStatus" class="small" style="margin-top:8px"></div>
+      </div>
+    </div>
     <div id="requestDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
       <button type="button" class="secondary" style="width:100%" onclick="toggleRequestForm()">🙋 New here? Request an account</button>
       <div id="requestForm" class="hidden" style="margin-top:10px;text-align:left">
@@ -90,6 +100,11 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
       </div>
     </div>
     <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💌 <a href="https://mary-beth-s-finds.kit.com/joinfree?from=buddy">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
+  </div>
+  <div id="teamBox" class="hidden" style="margin-top:10px">
+    <div class="small">👥 Counting as <b id="teamWho"></b> at <b id="teamWhere"></b></div>
+    <p class="small" style="margin:6px 0">You can add and count items. Prices, settings, and deleting stay with the owner.</p>
+    <button type="button" class="secondary" onclick="leaveTeam()">Leave team</button>
   </div>
   <div id="signedInBox" class="hidden" style="margin-top:10px">
     <div class="small">Signed in as <b id="cloudEmail"></b></div>
@@ -123,6 +138,17 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <div style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
 <button type="button" class="secondary" id="pricesToggleBtn" onclick="togglePrices()">💲 Prices &amp; Values: OFF — tap to turn on</button>
 <p class="small" style="margin-top:6px">Off unless your school tracks prices. Turn it on and items can carry a price per case, a price-list spreadsheet can be loaded at Box Label, and End of Month totals what your shelves are worth — the number your office works from. Schools that only count never see a money field.</p>
+</div>
+    </div>
+<div style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px" id="teamPinCard">
+  <h3 style="margin:6px 0">👥 Team &amp; Owner PIN</h3>
+  <p class="small" style="margin:0 0 8px">Let your staff count with you — without handing out your password. Helpers join with your team code and just a first name. They see items and counts only: no prices, no settings, no deleting.</p>
+  <div id="teamCodeArea" class="small">Loading your team code…</div>
+  <div id="teamMembers" class="small" style="margin-top:8px"></div>
+  <div style="margin-top:12px;border-top:1px solid #eee;padding-top:10px">
+    <p class="small" style="margin:0 0 8px"><b>Owner PIN.</b> Set a PIN and this device asks for it before showing prices, changing settings, or deleting — handy on a shared school sign-in.</p>
+    <div id="pinArea" class="small">Loading PIN status…</div>
+  </div>
 </div>
     </div><div id="emailChangeForm" class="card hidden" style="margin-top:12px;padding:12px;box-shadow:none;border:1px solid #ddd"><h3 style="margin:0 0 8px">📧 Change Email</h3><label for="newAccountEmail">New email address</label><input id="newAccountEmail" type="email" autocomplete="email" placeholder="you@example.com"><button type="button" class="primary" onclick="changeAccountEmail()">Send Confirmation Link</button><div class="small" style="margin-top:6px">The change finishes when you tap the link sent to the new address.</div></div>
     <div id="passwordChangeForm" class="card hidden" style="margin-top:12px;padding:12px;box-shadow:none;border:1px solid #ddd">
@@ -356,7 +382,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <h2>📋 Order History</h2>
 <p class="small">See what you marked as ordered and when.</p>
 <div id="orderHistoryList"></div>
-<button type="button" class="danger no-print" onclick="clearOrderHistory()">🗑️ Clear Order History</button>
+<button type="button" class="danger no-print owner-act" onclick="clearOrderHistory()">🗑️ Clear Order History</button>
 </section>
 
 <section id="order" class="card hidden">
@@ -387,7 +413,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.32</div>
+<div class="card small no-print">Version 28.33</div>
 <section id="invPrint"></section>
 </main>
 
@@ -415,16 +441,17 @@ let editingSupplierId=null;
 // that only counts never sees a money field. The switch is per account
 // (it rides the settings save when it can; this device remembers it too).
 let showPrices=false; try{ showPrices=localStorage.getItem('inventoryBuddyShowPrices')==='1'; }catch(e){}
-function pricesOn(){ return !!showPrices; }
+function pricesOn(){ if(window.ibPricesBlocked&&window.ibPricesBlocked())return false; return !!showPrices; }
 function fmtMoney(n){ n=Number(n); if(!isFinite(n))return ''; return '$'+n.toFixed(2); }
 function itemPrice(i){ if(!i||i.price===null||i.price===undefined||i.price==='')return null; const p=Number(i.price); return (isFinite(p)&&p>=0)?Math.round(p*100)/100:null; }
 function priceFromInput(){ const el=document.getElementById('price'); if(!el)return null; return itemPrice({price:el.value}); }
-function applyPriceVisibility(){ const pr=document.getElementById('priceRow'); if(pr)pr.style.display=showPrices?'':'none'; const b=document.getElementById('pricesToggleBtn'); if(b)b.textContent='💲 Prices & Values: '+(showPrices?'ON — tap to turn off':'OFF — tap to turn on'); }
+function applyPriceVisibility(){ const pr=document.getElementById('priceRow'); if(pr)pr.style.display=pricesOn()?'':'none'; const b=document.getElementById('pricesToggleBtn'); if(b)b.textContent=(window.ibPricesBlocked&&window.ibPricesBlocked()&&showPrices)?'💲 Prices & Values: 🔒 locked by owner PIN':('💲 Prices & Values: '+(showPrices?'ON — tap to turn off':'OFF — tap to turn on')); }
 function setPricesOn(on){ showPrices=!!on; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} applyPriceVisibility(); render(); if(typeof scheduleCloudSync==='function')scheduleCloudSync(); }
-function togglePrices(){ setPricesOn(!showPrices); }
+function togglePrices(){ if(window.teamMode&&teamMode())return; if(!showPrices&&window.pinIsSet&&pinIsSet()&&!ownerUnlocked()){ askOwnerPin('Owner PIN — type it to turn prices on.').then(function(ok){ if(ok)setPricesOn(true); }); return; } setPricesOn(!showPrices); }
 function scanEntryPrice(i,v){ if(!scanSession||!scanSession.entries[i])return; const t=String(v||'').trim(); if(t===''){ scanSession.entries[i].price=null; return; } const n=Number(t); scanSession.entries[i].price=(isFinite(n)&&n>=0)?Math.round(n*100)/100:null; }
 function persist(){localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));render();if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
 function saveBusiness(){
+ if(window.ibGate&&ibGate('saveBusiness'))return;
  const n=document.getElementById('businessName').value.trim();
  const t=document.getElementById('businessType').value;
  if(!n)return alert('Please enter your business name.');
@@ -454,6 +481,7 @@ function toggleBusinessSetup(){
  setup.style.display=setup.style.display==='none'?'block':'none';
 }
 function saveSnapshot(){
+ if(window.ibGate&&ibGate('saveSnapshot'))return;
  const month=document.getElementById('snapshotMonth').value;
  if(!month)return alert('Choose a month first.');
  const existing=snapshots.find(s=>s.month===month);
@@ -464,6 +492,7 @@ function saveSnapshot(){
  renderMonthly(); alert('Monthly inventory saved!');
 }
 function deleteSnapshot(month){
+ if(window.ibGate&&ibGate('deleteSnapshot',month))return;
  if(confirm('Delete this monthly snapshot?')){
   snapshots=snapshots.filter(s=>s.month!==month);
   localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots)); renderMonthly();
@@ -472,7 +501,7 @@ function deleteSnapshot(month){
 function renderMonthly(){
  const box=document.getElementById('snapshots'); if(!box)return;
  box.innerHTML=snapshots.length ? '<h3>Saved Months</h3>'+snapshots.map(s=>
-  `<div class="item"><div><b>${esc(s.month)}</b><div class="small">${s.items.length} items saved</div></div><button type="button" class="danger" onclick="deleteSnapshot('${s.month}')">Delete</button></div>`
+  `<div class="item"><div><b>${esc(s.month)}</b><div class="small">${s.items.length} items saved</div></div><button type="button" class="danger owner-act" onclick="deleteSnapshot('${s.month}')">Delete</button></div>`
  ).join('') : '<p class="small">No monthly inventories saved yet.</p>';
  if(snapshots.length>=2){
   const a=snapshots[0], b=snapshots[1];
@@ -545,7 +574,7 @@ function change(id,delta){
  if(quick && !quick.classList.contains('hidden')) renderQuick();
  requestAnimationFrame(()=>window.scrollTo(0,y));
 }
-function removeItem(id){if(confirm('Delete this item?')){items=items.filter(i=>String(i.id)!==String(id));persist();}}
+function removeItem(id){if(window.ibGate&&ibGate('removeItem',id))return;if(confirm('Delete this item?')){items=items.filter(i=>String(i.id)!==String(id));persist();}}
 let splitLocMap={};
 function itemLocKey(i){const c=i.barcode?String(i.barcode).trim():'';if(c)return 'c:'+c;return 'n:'+(i.name?String(i.name).trim().toLowerCase():'');}
 function buildSplitLocMap(){const m={};items.forEach(function(x){const loc=x.location?String(x.location).trim():'';if(!loc)return;const k=itemLocKey(x);if(k==='n:')return;if(!m[k])m[k]=[];const dup=m[k].some(function(l){return l.toLowerCase()===loc.toLowerCase();});if(!dup)m[k].push(loc);});return m;}
@@ -560,7 +589,7 @@ function itemHTML(i){
  ${totalUnits!==null?`<div class="small">≈ ${Number.isInteger(totalUnits)?totalUnits:totalUnits.toFixed(1)} individual units remaining</div>`:''}
  ${low&&i.orderQty?`<div class="small">Suggested order: <b>${i.orderQty} ${esc(i.unit)}</b></div>`:''}${i.barcode?`<div class="small">Item #: ${esc(i.barcode)}</div>`:''}${i.upc?`<div class="small">Stripes barcode: ${esc(i.upc)}</div>`:''}${pack>0?`<div class="small">Items per package: ${esc(pack)} units per ${esc(i.unit)}</div>`:''}${(typeof pricesOn==='function'&&pricesOn())?(itemPrice(i)!=null?`<div class="small">Price: ${fmtMoney(itemPrice(i))} · On hand ≈ ${fmtMoney(itemPrice(i)*(Number(i.qty)||0))}</div>`:`<div class="small">No price set</div>`):''}${i.supplierId?`<div class="small">Supplier: ${esc(getSupplierName(i.supplierId))}</div>`:''}</div>
  <div><button type="button" onclick="change('${i.id}',-1)">−</button><button type="button" onclick="change('${i.id}',1)">+</button></div></div>
- <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger" onclick="removeItem('${i.id}')">Delete</button></div></div>`;
+ <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="removeItem('${i.id}')">Delete</button></div></div>`;
 }
 function useItems(id){
  const item=items.find(i=>String(i.id)===String(id));
@@ -1455,6 +1484,7 @@ function populateSupplierSelect(){
  if(suppliers.some(s=>String(s.id)===current)) select.value=current;
 }
 function saveSupplier(){
+ if(window.ibGate&&ibGate('saveSupplier'))return;
  const name=document.getElementById('supplierName').value.trim();
  const contact=document.getElementById('supplierContact').value.trim();
  if(!name)return alert('Please enter a supplier name.');
@@ -1485,6 +1515,7 @@ function cancelSupplierEdit(){
  if(n)n.value='';if(c)c.value='';
 }
 function deleteSupplier(id){
+ if(window.ibGate&&ibGate('deleteSupplier',id))return;
  const s=suppliers.find(x=>String(x.id)===String(id)); if(!s)return;
  if(!confirm('Delete '+s.name+'? Items assigned to this supplier will become unassigned.'))return;
  suppliers=suppliers.filter(x=>String(x.id)!==String(id));
@@ -1498,7 +1529,7 @@ function renderSuppliers(){
  if(!suppliers.length){box.innerHTML='<p class="small">No suppliers added yet.</p>';return;}
  box.innerHTML=suppliers.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(s=>{
    const count=items.filter(i=>String(i.supplierId||'')===String(s.id)).length;
-   return '<div class="supplier-row"><div><b>'+esc(s.name)+'</b>'+(s.contact?'<div class="small">'+esc(s.contact)+'</div>':'')+'<div class="small">'+count+' item'+(count===1?'':'s')+' assigned</div></div><div class="supplier-actions"><button type="button" class="secondary" onclick="editSupplier('+s.id+')">✏️ Edit</button><button type="button" class="danger" onclick="deleteSupplier('+s.id+')">Delete</button></div></div>';
+   return '<div class="supplier-row"><div><b>'+esc(s.name)+'</b>'+(s.contact?'<div class="small">'+esc(s.contact)+'</div>':'')+'<div class="small">'+count+' item'+(count===1?'':'s')+' assigned</div></div><div class="supplier-actions"><button type="button" class="secondary owner-act" onclick="editSupplier('+s.id+')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="deleteSupplier('+s.id+')">Delete</button></div></div>';
  }).join('');
 }
 
@@ -1552,6 +1583,7 @@ function renderOrderHistory(){
  }).join('');
 }
 function clearOrderHistory(){
+ if(window.ibGate&&ibGate('clearOrderHistory'))return;
  if(!orderHistory.length)return;
  if(confirm('Clear all order history? This will not change your inventory.')){
    orderHistory=[];
@@ -2434,6 +2466,250 @@ async function ensureBuddyPeek(){
 }
 const loadCloudDataPlain=loadCloudData;
 loadCloudData=async function(){await loadCloudDataPlain();if(await currentUserIsPeek()){try{await ensureBuddyPeek();}catch(e){console.error('Peek seed error',e);}}};
+/* ---------- Team login + owner PIN (V28.33, 2026-12-01) ----------
+   Team: the owner holds a code (team_codes, one per owner). A helper
+   taps "Join a team", types the code + just a first name, and counts
+   in the owner's school through an anonymous session + team_members
+   row (see team-login.sql). Helpers read/add/update items and order
+   marks — never delete, never settings, never month-end, never
+   prices. Team sync is merge-only and stamps the OWNER's user_id;
+   the owner's delete-and-replace sync never runs in team mode.
+   PIN: the owner may set a PIN (SHA-256 hash in user_settings).
+   While a PIN is set and this device is not unlocked, prices stay
+   hidden (the saved Prices preference is never touched), and
+   settings + deleting ask for the PIN first. */
+function teamCtx(){try{const t=JSON.parse(localStorage.getItem('ibTeam')||'null');return (t&&t.ownerId)?t:null;}catch(e){return null;}}
+function teamMode(){return !!teamCtx();}
+let ownerPinHash='';
+let pinColumnMissing=false;
+function pinIsSet(){return !!ownerPinHash;}
+function ownerUnlocked(){try{return sessionStorage.getItem('ibOwnerUnlocked')==='1';}catch(e){return false;}}
+function setOwnerUnlocked(v){try{if(v)sessionStorage.setItem('ibOwnerUnlocked','1');else sessionStorage.removeItem('ibOwnerUnlocked');}catch(e){}}
+function ownerLocked(){return !teamMode()&&pinIsSet()&&!ownerUnlocked();}
+window.ibPricesBlocked=function(){return teamMode()||ownerLocked();};
+async function hashPin(pin){
+  const s='ib-pin:'+pin;
+  if(window.crypto&&crypto.subtle){try{const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');}catch(e){}}
+  let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const ch=s.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return 'fnv'+(h2>>>0).toString(16)+(h1>>>0).toString(16);
+}
+async function askOwnerPin(msg){
+  if(!pinIsSet()||ownerUnlocked())return true;
+  const pin=prompt(msg||'Owner PIN — type it to unlock prices, settings, and deleting.');
+  if(pin===null)return false;
+  if(await hashPin(String(pin).trim())===ownerPinHash){setOwnerUnlocked(true);applyPinGate();return true;}
+  alert('That PIN did not match.');
+  return false;
+}
+window.ibGate=function(fnName,arg){
+  if(teamMode()){alert('That part belongs to the owner — helpers can add and count items.');return true;}
+  if(ownerLocked()){askOwnerPin().then(function(ok){if(ok&&typeof window[fnName]==='function')window[fnName](arg);});return true;}
+  return false;
+};
+function applyPinGate(){
+  document.body.classList.toggle('pin-locked',ownerLocked());
+  if(typeof applyPriceVisibility==='function')applyPriceVisibility();
+  renderPinArea();
+}
+function toggleTeamForm(){const f=document.getElementById('teamForm');if(f)f.classList.toggle('hidden');}
+async function joinTeam(){
+  const code=(document.getElementById('joinCode')?.value||'').trim().toUpperCase();
+  const name=(document.getElementById('joinName')?.value||'').trim();
+  const st=document.getElementById('joinStatus');
+  if(!code||!name){if(st)st.textContent='Type the team code and your first name.';return;}
+  try{
+    const {data:{user}}=await inventoryBuddySupabase.auth.getUser();
+    if(user&&user.email){alert('This device is signed in as '+user.email+'. Sign out first, then join your team.');return;}
+    if(!user){
+      const {error}=await inventoryBuddySupabase.auth.signInAnonymously();
+      if(error){if(st)st.textContent='Team joining is not switched on yet — let Mary know.';return;}
+    }
+    if(st)st.textContent='Joining…';
+    const {data:ownerId,error}=await inventoryBuddySupabase.rpc('join_team',{p_code:code,p_first_name:name});
+    if(error||!ownerId){if(st)st.textContent='That code did not match a team — check it with your manager and try again.';try{await inventoryBuddySupabase.auth.signOut();}catch(e){}return;}
+    try{localStorage.setItem('ibTeam',JSON.stringify({ownerId:ownerId,name:name}));}catch(e){}
+    await loadTeamData();
+  }catch(err){console.error('Join team error',err);if(st)st.textContent='That did not go through — check your connection and try again.';}
+}
+async function leaveTeam(){
+  try{localStorage.removeItem('ibTeam');}catch(e){}
+  document.body.classList.remove('team-mode');
+  const tb=document.getElementById('teamBox');if(tb)tb.classList.add('hidden');
+  cloudReady=false;
+  try{await inventoryBuddySupabase.auth.signOut();}catch(e){}
+  updateAuthUI(null);
+  cloudStatus('You left the team. The school\u2019s inventory stays on their account.');
+}
+async function loadTeamData(){
+  const ctx=teamCtx();if(!ctx)return;
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();
+  if(!user){updateAuthUI(null);return;}
+  cloudReady=false;cloudStatus('\uD83D\uDC65 Joining your team\u2019s inventory\u2026');
+  try{
+    const {data:member,error:mErr}=await inventoryBuddySupabase.from('team_members').select('owner_id,first_name').eq('member_uid',user.id).maybeSingle();
+    if(mErr)throw mErr;
+    if(!member){
+      try{localStorage.removeItem('ibTeam');}catch(e){}
+      try{await inventoryBuddySupabase.auth.signOut();}catch(e){}
+      updateAuthUI(null);
+      cloudStatus('Your team spot is not there anymore — ask your manager for a fresh invite.');
+      return;
+    }
+    const [ir,sr,hr,or,ur,mr]=await Promise.all([
+      inventoryBuddySupabase.from('inventory_items').select('*').order('name'),
+      inventoryBuddySupabase.from('suppliers').select('*').order('name'),
+      inventoryBuddySupabase.from('order_history').select('*').order('ordered_at',{ascending:false}),
+      inventoryBuddySupabase.from('ordered_items').select('inventory_item_id'),
+      inventoryBuddySupabase.from('user_settings').select('*').maybeSingle(),
+      inventoryBuddySupabase.from('monthly_inventory').select('*').order('inventory_month',{ascending:false})
+    ]);
+    for(const r of [ir,sr,hr,or,ur,mr])if(r.error)throw r.error;
+    const cloudItems=ir.data||[],cloudSuppliers=sr.data||[];
+    suppliers=cloudSuppliers.map(s=>({id:s.id,name:s.name,contact:s.contact||''}));
+    const localUpc={};(items||[]).forEach(function(x){if(x&&x.upc)localUpc[String(x.id)]=x.upc;});
+    items=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):null,supplierId:i.supplier_id||''}));
+    orderedItems=(or.data||[]).map(x=>String(x.inventory_item_id));
+    orderHistory=(hr.data||[]).map(x=>({id:x.id,itemId:x.inventory_item_id,name:x.item_name,quantity:Number(x.quantity)||0,orderedAt:x.ordered_at}));
+    business=ur.data?{name:ur.data.business_name||'',type:ur.data.business_type||''}:null;
+    const byMonth={};(mr.data||[]).forEach(r=>{const month=String(r.inventory_month||'').slice(0,7);(byMonth[month]||=[]).push(r);});
+    snapshots=Object.keys(byMonth).sort().reverse().map(month=>({month,savedAt:new Date().toISOString(),items:byMonth[month].map(r=>{const i=items.find(x=>String(x.id)===String(r.inventory_item_id));return i?{id:i.id,name:i.name,unit:i.unit,cat:i.cat,qty:Number(r.quantity)||0,barcode:i.barcode||''}:null;}).filter(Boolean)}));
+    try{localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));if(business)localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));}catch(e){}
+    cloudReady=true;
+    document.body.classList.add('authenticated','team-mode');
+    document.getElementById('authForm')?.classList.add('hidden');
+    document.getElementById('signedInBox')?.classList.add('hidden');
+    const tb=document.getElementById('teamBox');if(tb)tb.classList.remove('hidden');
+    const tw=document.getElementById('teamWho');if(tw)tw.textContent=ctx.name;
+    const wh=document.getElementById('teamWhere');if(wh)wh.textContent=(business&&business.name)?business.name:'your school';
+    render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();
+    if(typeof applyPriceVisibility==='function')applyPriceVisibility();
+    cloudStatus('\uD83D\uDC65 You\u2019re counting with your team — items and counts only.',true);
+  }catch(err){console.error('Team load error',err);cloudReady=false;cloudStatus('Could not load the team inventory: '+(err?.message||'unknown error'));}
+}
+async function teamSync(){
+  if(!cloudReady||cloudSyncBusy)return;
+  const ctx=teamCtx();if(!ctx)return;
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
+  cloudSyncBusy=true;
+  try{
+    ensureCloudIds();
+    const owner=ctx.ownerId;
+    if(items.length){
+      const rows=items.map(function(i){return {id:String(i.id),user_id:owner,name:String(i.name||''),category:String(i.cat||i.Category||'Other'),location:String(i.location||''),package_type:String(i.unit||'cases'),items_per_package:Number(i.packSize)||1,quantity:Number(i.qty)||0,minimum_stock:Number(i.min)||0,normal_order_quantity:Number(i.orderQty)||0,barcode:i.barcode?String(i.barcode):null,supplier_id:i.supplierId?String(i.supplierId):null,upc:i.upc?String(i.upc):null};});
+      const {error}=await inventoryBuddySupabase.from('inventory_items').upsert(rows);
+      if(error)throw error;
+    }
+    const {data:ordRows}=await inventoryBuddySupabase.from('ordered_items').select('inventory_item_id');
+    const haveOrd=new Set((ordRows||[]).map(x=>String(x.inventory_item_id)));
+    const newOrd=orderedItems.filter(id=>!haveOrd.has(String(id)));
+    if(newOrd.length){const {error}=await inventoryBuddySupabase.from('ordered_items').insert(newOrd.map(id=>({user_id:owner,inventory_item_id:String(id)})));if(error)throw error;}
+    let pushed=[];try{pushed=JSON.parse(localStorage.getItem('ibTeamHistKeys')||'[]');}catch(e){}
+    const pushedSet=new Set(pushed);
+    const newHist=orderHistory.filter(o=>{const k=String(o.itemId||'')+'|'+String(o.orderedAt||'')+'|'+String(o.quantity||0)+'|'+String(o.name||'');return !pushedSet.has(k);});
+    if(newHist.length){
+      const {error}=await inventoryBuddySupabase.from('order_history').insert(newHist.map(o=>({user_id:owner,inventory_item_id:o.itemId?String(o.itemId):null,item_name:String(o.name||''),quantity:Number(o.quantity)||0,supplier_id:null,ordered_at:o.orderedAt||new Date().toISOString()})));
+      if(error)throw error;
+      newHist.forEach(o=>{pushedSet.add(String(o.itemId||'')+'|'+String(o.orderedAt||'')+'|'+String(o.quantity||0)+'|'+String(o.name||''));});
+      try{localStorage.setItem('ibTeamHistKeys',JSON.stringify(Array.from(pushedSet).slice(-500)));}catch(e){}
+    }
+    cloudStatus('\u2601\uFE0F Team counts saved',true);
+  }catch(err){console.error('Team sync error',err);cloudStatus('Team sync needs attention: '+(err?.message||'unknown error'));}
+  finally{cloudSyncBusy=false;}
+}
+const scheduleCloudSyncPlain=scheduleCloudSync;
+scheduleCloudSync=function(){if(teamMode()){if(!cloudReady)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>teamSync(),500);return;}scheduleCloudSyncPlain();};
+const updateAuthUIPlain=updateAuthUI;
+updateAuthUI=function(u){updateAuthUIPlain(u);if(!u){const tb=document.getElementById('teamBox');if(tb)tb.classList.add('hidden');document.body.classList.remove('team-mode');}};
+async function loadPinAndTeam(){
+  try{
+    const {data:{user}}=await inventoryBuddySupabase.auth.getUser();
+    if(!user||!user.email)return;
+    if(await currentUserIsPeek())return;
+    const {data,error}=await inventoryBuddySupabase.from('user_settings').select('pin_hash').maybeSingle();
+    if(error){pinColumnMissing=true;ownerPinHash='';}
+    else ownerPinHash=(data&&data.pin_hash)?String(data.pin_hash):'';
+    applyPinGate();
+    renderTeamCard();
+  }catch(e){console.error('PIN/team state error',e);}
+}
+const loadCloudDataWithPeek=loadCloudData;
+loadCloudData=async function(){
+  if(teamCtx()){await loadTeamData();return;}
+  await loadCloudDataWithPeek();
+  await loadPinAndTeam();
+};
+/* ----- Owner: team code + members ----- */
+function teamCodeGen(){const chars='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';const a=new Uint32Array(6);if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);else for(let i=0;i<6;i++)a[i]=Math.floor(Math.random()*4294967296);for(let i=0;i<6;i++)s+=chars[a[i]%chars.length];return s;}
+async function renderTeamCard(){
+  const area=document.getElementById('teamCodeArea');if(!area||teamMode())return;
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
+  try{
+    const {data:codeRow}=await inventoryBuddySupabase.from('team_codes').select('code').eq('owner_id',user.id).maybeSingle();
+    if(codeRow&&codeRow.code){
+      area.innerHTML='Your team code: <b style="font-size:18px;letter-spacing:2px">'+codeRow.code+'</b><br><button type="button" class="secondary" style="margin-top:6px" onclick="copyTeamCode(\''+codeRow.code+'\')">Copy code</button> <button type="button" class="secondary" style="margin-top:6px" onclick="rotateTeamCode()">Make a new code</button><div class="small" style="margin-top:4px">A new code stops the old one. Helpers already on your team stay on it — remove anyone below who should not be counting.</div>';
+    }else{
+      area.innerHTML='No team code yet.<br><button type="button" class="secondary" style="margin-top:6px" onclick="rotateTeamCode()">Make my team code</button>';
+    }
+    const {data:members}=await inventoryBuddySupabase.from('team_members').select('id,first_name,joined_at').eq('owner_id',user.id).order('joined_at');
+    const mbox=document.getElementById('teamMembers');
+    if(mbox){
+      if(members&&members.length){
+        mbox.innerHTML='<b>On your team:</b>'+members.map(m=>'<div style="margin-top:4px">'+esc(m.first_name)+' <span style="color:#777">(joined '+String(m.joined_at||'').slice(0,10)+')</span> <button type="button" class="danger" style="padding:2px 8px" onclick="removeTeamMember(\''+m.id+'\',\''+esc(m.first_name)+'\')">Remove</button></div>').join('');
+      }else mbox.innerHTML='Nobody has joined yet — share your code with your staff.';
+    }
+  }catch(e){area.textContent='Team codes need a small database update first — Mary has the one paste that turns them on.';}
+}
+function copyTeamCode(code){if(navigator.clipboard)navigator.clipboard.writeText(code);alert('Team code copied: '+code);}
+async function rotateTeamCode(){
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
+  const code=teamCodeGen();
+  const {error}=await inventoryBuddySupabase.from('team_codes').upsert({code:code,owner_id:user.id},{onConflict:'owner_id'});
+  if(error){alert('That did not save — team codes may need the database update first.');return;}
+  renderTeamCard();
+}
+async function removeTeamMember(id,name){
+  if(!confirm('Remove '+name+' from your team? They will not be able to count with your school anymore.'))return;
+  const {error}=await inventoryBuddySupabase.from('team_members').delete().eq('id',id);
+  if(error){alert('That did not go through — try again.');return;}
+  renderTeamCard();
+}
+/* ----- Owner: PIN ----- */
+function renderPinArea(){
+  const pa=document.getElementById('pinArea');if(!pa||teamMode())return;
+  if(pinColumnMissing){pa.textContent='PIN needs a small database update first — Mary has the one paste that turns it on.';return;}
+  if(!pinIsSet()){
+    pa.innerHTML='No PIN set — this device is wide open, like always.<br><button type="button" class="secondary" style="margin-top:6px" onclick="setOwnerPin()">Set a PIN</button>';
+  }else if(ownerUnlocked()){
+    pa.innerHTML='PIN is set, and this device is <b>unlocked</b>.<br><button type="button" class="secondary" style="margin-top:6px" onclick="lockOwnerNow()">Lock now</button> <button type="button" class="secondary" style="margin-top:6px" onclick="setOwnerPin()">Change PIN</button> <button type="button" class="secondary" style="margin-top:6px" onclick="removeOwnerPin()">Remove PIN</button>';
+  }else{
+    pa.innerHTML='PIN is set, and this device is <b>locked</b> — prices, settings, and deleting are hidden.<br><button type="button" class="secondary" style="margin-top:6px" onclick="unlockOwner()">Unlock with PIN</button> <button type="button" class="secondary" style="margin-top:6px" onclick="removeOwnerPin()">Remove PIN</button>';
+  }
+}
+async function unlockOwner(){await askOwnerPin();renderPinArea();}
+function lockOwnerNow(){setOwnerUnlocked(false);applyPinGate();}
+async function setOwnerPin(){
+  if(pinIsSet()&&!ownerUnlocked()){if(!await askOwnerPin('Type your current PIN first.'))return;}
+  const p1=prompt('Choose an owner PIN (4 to 6 numbers):');
+  if(p1===null)return;
+  const pin=String(p1).trim();
+  if(!/^\d{4,6}$/.test(pin)){alert('A PIN is 4 to 6 numbers — try again.');return;}
+  const p2=prompt('Type it once more to be sure:');
+  if(p2===null||String(p2).trim()!==pin){alert('The two PINs did not match — nothing was saved.');return;}
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
+  const h=await hashPin(pin);
+  const {error}=await inventoryBuddySupabase.from('user_settings').upsert({user_id:user.id,pin_hash:h},{onConflict:'user_id'});
+  if(error){pinColumnMissing=true;renderPinArea();alert('The PIN could not be saved — it needs the database update first.');return;}
+  ownerPinHash=h;setOwnerUnlocked(true);applyPinGate();
+  alert('PIN set. This device stays unlocked until you lock it or close Buddy.');
+}
+async function removeOwnerPin(){
+  if(!await askOwnerPin('Type your PIN to remove it.'))return;
+  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
+  const {error}=await inventoryBuddySupabase.from('user_settings').upsert({user_id:user.id,pin_hash:null},{onConflict:'user_id'});
+  if(error){alert('That did not go through — try again.');return;}
+  ownerPinHash='';setOwnerUnlocked(false);applyPinGate();
+  alert('PIN removed. This device works the open way again.');
+}
+
 // V28.28: the doorbell — a signed-out visitor can ask Mary for an account right
 // from the login door. The request lands in the account_requests table (visitors
 // can only add a request, never read any back). Mary makes the account herself,

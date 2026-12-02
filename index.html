@@ -299,6 +299,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="fillMonthlyFromCurrent()">Use Current Counts</button>
 <button type="button" class="secondary" onclick="setMonthlyToZero()">Set All Visible to 0</button>
 </div>
+<label class="small" style="display:block;margin:10px 0 2px"><input type="checkbox" id="monthlyDecToggle" onchange="monthlyDecMode(this.checked)"> Counting part of a case (like half a box)? Turn on decimals</label>
 <div id="monthlyFastList"></div>
 <button type="button" class="primary" onclick="saveMonthlyFast()">💾 Save Monthly Inventory</button>
 </div>
@@ -413,7 +414,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.33</div>
+<div class="card small no-print">Version 28.34</div>
 <section id="invPrint"></section>
 </main>
 
@@ -1388,6 +1389,8 @@ requestAnimationFrame(()=>{const e=document.getElementById('appReady');if(e)e.te
 </script>
 <script>
 let monthlyDraft = {};
+let monthlyDec=false;
+function monthlyDecMode(on){ monthlyDec=!!on; document.querySelectorAll('#monthlyFastList input[type="number"]').forEach(function(el){ el.inputMode=monthlyDec?'decimal':'numeric'; el.step=monthlyDec?'0.01':'1'; }); }
 
 function initMonthlyFast(){
   const d=new Date();
@@ -1403,7 +1406,7 @@ function renderMonthlyFast(){
   const q=(document.getElementById('monthlySearch')?.value||'').toLowerCase().trim();
   const data=items.filter(i=>!q||i.name.toLowerCase().includes(q)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(q)||String(i.location||'').toLowerCase().includes(q));
   box.innerHTML=data.length?`<table class="monthly-table"><thead><tr><th>Item</th><th>Unit</th><th>Count</th></tr></thead><tbody>`+
-    data.map(i=>`<tr><td><b>${esc(i.name)}</b><div class="small">${esc(i.cat)}</div></td><td>${esc(i.unit)}</td><td><input type="number" min="0" step="0.01" inputmode="decimal" value="${monthlyDraft[i.id]??i.qty}" onchange="monthlyDraft[${i.id}]=Math.max(0,Number(this.value)||0)"></td></tr>`).join('')+
+    data.map(i=>`<tr><td><b>${esc(i.name)}</b><div class="small">${esc(i.cat)}</div></td><td>${esc(i.unit)}</td><td><input type="number" min="0" step="${monthlyDec?'0.01':'1'}" inputmode="${monthlyDec?'decimal':'numeric'}" value="${monthlyDraft[i.id]??i.qty}" onchange="monthlyDraft[${i.id}]=Math.max(0,Number(this.value)||0)"></td></tr>`).join('')+
     `</tbody></table>`:'<p class="small">No inventory items found. Add items first.</p>';
 }
 
@@ -2859,7 +2862,7 @@ function scanEntriesHTML(){
       +(e.priceWarn?'<b style="color:#b00020"> \u26a0 price looks high \u2014 check it</b>':'')
       +'<button type="button" class="secondary" style="font-size:19px;min-width:42px" onclick="scanEntryCount('+i+',-1)">−</button>'
       +(e.report
-        ?'<input type="number" min="0" step="0.01" inputmode="decimal" style="flex:0 0 58px;text-align:center" value="'+e.count+'" oninput="scanEntryCountSet('+i+',this.value,true)" onchange="scanEntryCountSet('+i+',this.value)" aria-label="Count for this item">'
+        ?'<input type="number" min="0" step="0.01" inputmode="numeric" style="flex:0 0 58px;text-align:center" value="'+e.count+'" oninput="scanEntryCountSet('+i+',this.value,true)" onchange="scanEntryCountSet('+i+',this.value)" aria-label="Count for this item">'
         :'<strong style="min-width:24px;text-align:center">'+e.count+'</strong>')
       +'<button type="button" class="primary" style="font-size:19px;min-width:42px" onclick="scanEntryCount('+i+',1)">+</button>'
       +'<button type="button" class="danger" onclick="scanEntryRemove('+i+')">✕</button></div>';

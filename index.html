@@ -104,7 +104,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
       <a href="mailto:affiliatefindstools@gmail.com" style="text-decoration:none"><button type="button" class="secondary" style="width:100%;margin-top:8px">✉️ affiliatefindstools@gmail.com</button></a>
     </div>
   </div>
-    <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💌 <a href="https://mary-beth-s-finds.kit.com/3eefa99128">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
+    <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💌 <a href="https://mary-beth-s-finds.kit.com/joinfree?from=buddy">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
   </div>
   <div id="teamBox" class="hidden" style="margin-top:10px">
     <div class="small">👥 Counting as <b id="teamWho"></b> at <b id="teamWhere"></b></div>
@@ -228,6 +228,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <label>Category</label>
 <select id="cat"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>
 <label>Location</label><select id="location" onchange="locationSelectChanged(this)"><option value="">No location</option></select>
+<label class="small" style="display:block;margin:2px 0 10px"><input type="checkbox" id="chemical"> 🧪 <b>This is a chemical</b> — cleaning chemicals and such. If one ever gets scanned in the same area as food, Buddy flags it on the spot.</label>
 <label>Package type (how you count this item)</label>
 <select id="unit"><option>cases</option><option>crates</option><option>boxes</option><option>cans</option><option>bags</option><option>packs</option><option>each</option><option>pounds</option><option>gallons</option></select>
 <label>Items per package</label><input id="packSize" type="number" min="0" step="1" placeholder="Example: 80 donuts per case, 120 rolls per case">
@@ -419,7 +420,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.37</div>
+<div class="card small no-print">Version 28.38</div>
 <section id="invPrint"></section>
 </main>
 
@@ -533,7 +534,7 @@ function saveItem(){
  const locEl=document.getElementById('location');
  const name=nameEl.value.trim();
  if(!name)return alert('Please enter an item name.');
- const data={name,cat:catEl.value,unit:unitEl.value,packSize:Number(packEl?.value||0),qty:Number(qtyEl.value||0),min:Number(minEl.value||0),orderQty:Number(orderEl.value||0),barcode:barcodeEl.value.trim(),upc:(document.getElementById('upc')?document.getElementById('upc').value.trim():''),supplierId:supplierEl?.value||'',location:locEl?locEl.value.trim():''}; data.price=priceFromInput();
+ const data={name,cat:catEl.value,unit:unitEl.value,packSize:Number(packEl?.value||0),qty:Number(qtyEl.value||0),min:Number(minEl.value||0),orderQty:Number(orderEl.value||0),barcode:barcodeEl.value.trim(),upc:(document.getElementById('upc')?document.getElementById('upc').value.trim():''),supplierId:supplierEl?.value||'',location:locEl?locEl.value.trim():''}; data.chemical=!!(document.getElementById('chemical')&&document.getElementById('chemical').checked); data.price=priceFromInput();
  if(editingId){
    const existing=items.find(x=>x.id===editingId);
    if(!existing)return alert('This item could not be found. Refresh and try again.');
@@ -560,6 +561,7 @@ function editItem(id){
  document.getElementById('barcode').value=x.barcode||'';
  const upcEl=document.getElementById('upc'); if(upcEl)upcEl.value=x.upc||'';
  const priceEl=document.getElementById('price'); if(priceEl)priceEl.value=(itemPrice(x)!=null?itemPrice(x):'');
+ const chemEl=document.getElementById('chemical'); if(chemEl)chemEl.checked=!!x.chemical;
  if(typeof itemCodeWarnCheck==='function')itemCodeWarnCheck();
  populateSupplierSelect();
  const supplierEl=document.getElementById('supplierId');
@@ -567,7 +569,7 @@ function editItem(id){
  document.getElementById('formTitle').textContent='✏️ Edit Item';
  show('add');
 }
-function cancelEdit(){editingId=null;formTitle.textContent='Add an Item';document.getElementById('name').value='';document.getElementById('packSize').value='';qty.value='';min.value='';orderQty.value='';barcode.value='';if(document.getElementById('upc'))document.getElementById('upc').value='';if(document.getElementById('price'))document.getElementById('price').value='';const icw=document.getElementById('itemCodeWarn');if(icw)icw.style.display='none';cat.value='Food';unit.value='cases';if(document.getElementById('supplierId'))document.getElementById('supplierId').value='';document.getElementById('location').value='';}
+function cancelEdit(){editingId=null;formTitle.textContent='Add an Item';document.getElementById('name').value='';document.getElementById('packSize').value='';qty.value='';min.value='';orderQty.value='';barcode.value='';if(document.getElementById('upc'))document.getElementById('upc').value='';if(document.getElementById('price'))document.getElementById('price').value='';const icw=document.getElementById('itemCodeWarn');if(icw)icw.style.display='none';cat.value='Food';unit.value='cases';if(document.getElementById('supplierId'))document.getElementById('supplierId').value='';document.getElementById('location').value='';const chemClr=document.getElementById('chemical');if(chemClr)chemClr.checked=false;}
 function change(id,delta){
  const y=window.scrollY;
  const x=items.find(i=>String(i.id)===String(id));
@@ -590,7 +592,7 @@ function itemHTML(i){
  const pack=Number(i.packSize)||0;
  const totalUnits=pack>0 ? Math.max(0,Number(i.qty)||0)*pack : null;
  const qtyText=Number.isInteger(Number(i.qty))?Number(i.qty):Number(i.qty).toFixed(2).replace(/\.00$/,'');
- return `<div class="item"><div class="row"><div><b>${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${splitLocBadge(i)}</div>
+ return `<div class="item"><div class="row"><div><b>${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${i.chemical?` <span class="badge" style="background:#fff3cd;color:#664d03">🧪 Chemical</span>`:''}${splitLocBadge(i)}</div>
  <div class="${low?'low':'good'}">${low?'⚠️ LOW STOCK':'✓ In stock'} — ${qtyText} ${esc(i.unit)} <span class="small">(minimum ${i.min})</span></div>
  ${totalUnits!==null?`<div class="small">≈ ${Number.isInteger(totalUnits)?totalUnits:totalUnits.toFixed(1)} individual units remaining</div>`:''}
  ${low&&i.orderQty?`<div class="small">Suggested order: <b>${i.orderQty} ${esc(i.unit)}</b></div>`:''}${i.barcode?`<div class="small">Item #: ${esc(i.barcode)}</div>`:''}${i.upc?`<div class="small">Stripes barcode: ${esc(i.upc)}</div>`:''}${pack>0?`<div class="small">Items per package: ${esc(pack)} units per ${esc(i.unit)}</div>`:''}${(typeof pricesOn==='function'&&pricesOn())?(itemPrice(i)!=null?`<div class="small">Price: ${fmtMoney(itemPrice(i))} · On hand ≈ ${fmtMoney(itemPrice(i)*(Number(i.qty)||0))}</div>`:`<div class="small">No price set</div>`):''}${i.supplierId?`<div class="small">Supplier: ${esc(getSupplierName(i.supplierId))}</div>`:''}</div>
@@ -1309,10 +1311,11 @@ function sendBlPhotoToMary() {
     }, tagUser);
   }).catch(fail);
 }
-async function readBoxLabel(event){  const file=event.target.files&&event.target.files[0];  if(!file)return;  const status=document.getElementById('boxLabelStatus');  const box=document.getElementById('boxLabelResult');  box.innerHTML='';  clearBlHelp(); stashBlHelpPhoto(file,'');  let capNote=false;  status.textContent='Reading your label with the new reader…';  try{   let vi=await visionLabelInfo(file);   if(vi&&(!vi.code||!vi.description)){ try{ status.textContent='That read looks thin - trying the photo turned around...'; const rf2=await rotateImage180(file); const vi2=await visionLabelInfo(rf2); if(vi2)vi=mergeVisionLabel(vi,vi2); }catch(e2){} }   if(vi){ const qc=await qrCodeFromPhoto(file); if(qc&&qc!==vi.code){vi.code=qc; vi.codeWarn=false; vi.qrUsed=true;} renderBoxLabelResult(vi); status.textContent='Label read with the new reader — check the fields, fix anything wrong, then save.'; if(!vi.description&&vi.code)status.textContent='The new reader got the item code but could not read the name - type the name in, then save.'; if(vi.qrUsed)status.textContent+=' The label QR code gave the item number.'; stashBlHelpPhoto(file,((vi.code||'')+' '+(vi.description||'')).trim(),blHelpReadFrom(vi,'vision')); renderBlHelpLink(); event.target.value=''; return; }  }catch(ve){ if(ve&&ve.cap)capNote=true; }  try{   const r=await ocrFile(file,1,1,status);   let info=extractBoxLabelInfo(r.text); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='That read looks incomplete - trying the photo turned around...'; const rf=await rotateImage180(file); const r2=await ocrFile(rf,1,1,status); const info2=extractBoxLabelInfo(r2.text); info=mergeLabelInfo(info,info2); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='Still thin - trying the photo sideways...'; const sf=await rotateImage90(file); const r3=await ocrFile(sf,1,1,status); info=mergeLabelInfo(info,extractBoxLabelInfo(r3.text));}}   const qc3=await qrCodeFromPhoto(file); if(qc3&&qc3!==info.code){info.code=qc3; info.codeWarn=false; info.qrUsed=true;} renderBoxLabelResult(info);   status.textContent=(info.code||info.description)?'Label read with the basic reader — check the fields, fix anything wrong, then save.':'Could not read the label clearly. Try a closer, straight-on photo with the label filling the picture.'; stashBlHelpPhoto(file,((info.code||'')+' '+(info.description||'')).trim(),blHelpReadFrom(info,'ocr')); if(info.code||info.description)renderBlHelpLink(); else renderBlHelpFallback();  if(!info.description&&info.code)status.textContent='I read the item code but could not read the name - type the name in, then save.'; if(info.qrUsed)status.textContent+=' The label QR code gave the item number.'; if(capNote&&(info.code||info.description))status.textContent+=' (The new reader has done its reads for today, so the basic reader read this one.)'; }catch(e){status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); if(!box.querySelector('[data-rec]')&&box.innerHTML.indexOf('Label details')<0)renderBlHelpFallback();}  event.target.value=''; } function renderBoxLabelResult(info){  const box=document.getElementById('boxLabelResult');  let blKnownUpc=String((info&&info.upc)||'');  if(!blKnownUpc&&info&&info.code){ try{ const km=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[]; if(km.length&&km[0].upc)blKnownUpc=String(km[0].upc); }catch(e){} }  box.innerHTML='<div class="card" style="margin-top:10px"><b>Label details</b><p class="small">Check and fix anything the camera misread, then save.</p>'+boxLabelMatchNote(info)+'<label>Item code</label><input id="blCode" value="'+esc(info.code)+'" oninput="blCodeWarnCheck()">'+'<div id="blCodeWarn" class="small" style="display:'+((info.codeWarn||codeLooksRisky(info.code))?'block':'none')+';color:#8a6d00">⚠ Double-check this number against the label before you save. The item number sits beside ITEM CODE, ITEM NO or A# on the label — long numbers are usually the school account or the stripes barcode. You can still save: plenty of real item numbers are not 6 digits.</div>'  +'<label>Item name</label><input id="blName" value="'+esc(info.description)+'">'  +'<label>Barcode (the stripes number — optional)</label><input id="blUpc" inputmode="numeric" value="'+esc(blKnownUpc)+'" placeholder="The number printed under the stripes — saved with this item">'  +'<label>Pack size (items per case)</label><input id="blPack" type="number" min="0" step="1" value="'+(info.packSize||'')+'" placeholder="Example: 100">'  +'<label>Unit</label><select id="blUnit"><option>cases</option><option>crates</option><option>boxes</option><option>cans</option><option>bags</option><option>packs</option><option>each</option><option>pounds</option><option>gallons</option></select>'  +'<label>Quantity on hand</label><input id="blQty" type="number" min="0" step="0.01" value="1">'  +'<label>Category</label><select id="LocationCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>'  +'<label>Location</label><select id="blLocation" onchange="boxLocationChanged(this)">'+locationOptionsHTML(localStorage.getItem('ibBlLocation')||'')+'</select>'  +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="primary" onclick="saveBoxLabelItem()">💾 Save to Inventory</button></div></div>'; } // READER-FIX note for saveBoxLabelItem below: when the review screen showed a
+async function readBoxLabel(event){  const file=event.target.files&&event.target.files[0];  if(!file)return;  const status=document.getElementById('boxLabelStatus');  const box=document.getElementById('boxLabelResult');  box.innerHTML='';  clearBlHelp(); stashBlHelpPhoto(file,'');  let capNote=false;  status.textContent='Reading your label with the new reader…';  try{   let vi=await visionLabelInfo(file);   if(vi&&(!vi.code||!vi.description)){ try{ status.textContent='That read looks thin - trying the photo turned around...'; const rf2=await rotateImage180(file); const vi2=await visionLabelInfo(rf2); if(vi2)vi=mergeVisionLabel(vi,vi2); }catch(e2){} }   if(vi){ const qc=await qrCodeFromPhoto(file); if(qc&&qc!==vi.code){vi.code=qc; vi.codeWarn=false; vi.qrUsed=true;} renderBoxLabelResult(vi); status.textContent='Label read with the new reader — check the fields, fix anything wrong, then save.'; if(!vi.description&&vi.code)status.textContent='The new reader got the item code but could not read the name - type the name in, then save.'; if(vi.qrUsed)status.textContent+=' The label QR code gave the item number.'; stashBlHelpPhoto(file,((vi.code||'')+' '+(vi.description||'')).trim(),blHelpReadFrom(vi,'vision')); renderBlHelpLink(); event.target.value=''; return; }  }catch(ve){ if(ve&&ve.cap)capNote=true; }  try{   const r=await ocrFile(file,1,1,status);   let info=extractBoxLabelInfo(r.text); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='That read looks incomplete - trying the photo turned around...'; const rf=await rotateImage180(file); const r2=await ocrFile(rf,1,1,status); const info2=extractBoxLabelInfo(r2.text); info=mergeLabelInfo(info,info2); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='Still thin - trying the photo sideways...'; const sf=await rotateImage90(file); const r3=await ocrFile(sf,1,1,status); info=mergeLabelInfo(info,extractBoxLabelInfo(r3.text));}}   const qc3=await qrCodeFromPhoto(file); if(qc3&&qc3!==info.code){info.code=qc3; info.codeWarn=false; info.qrUsed=true;} renderBoxLabelResult(info);   status.textContent=(info.code||info.description)?'Label read with the basic reader — check the fields, fix anything wrong, then save.':'Could not read the label clearly. Try a closer, straight-on photo with the label filling the picture.'; stashBlHelpPhoto(file,((info.code||'')+' '+(info.description||'')).trim(),blHelpReadFrom(info,'ocr')); if(info.code||info.description)renderBlHelpLink(); else renderBlHelpFallback();  if(!info.description&&info.code)status.textContent='I read the item code but could not read the name - type the name in, then save.'; if(info.qrUsed)status.textContent+=' The label QR code gave the item number.'; if(capNote&&(info.code||info.description))status.textContent+=' (The new reader has done its reads for today, so the basic reader read this one.)'; }catch(e){status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); if(!box.querySelector('[data-rec]')&&box.innerHTML.indexOf('Label details')<0)renderBlHelpFallback();}  event.target.value=''; } function renderBoxLabelResult(info){  const box=document.getElementById('boxLabelResult');  let blKnownUpc=String((info&&info.upc)||'');  if(!blKnownUpc&&info&&info.code){ try{ const km=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[]; if(km.length&&km[0].upc)blKnownUpc=String(km[0].upc); }catch(e){} }  let blKnownChem=false; if(info&&info.code){ try{ const kmc=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[]; if(kmc.length&&kmc[0].chemical)blKnownChem=true; }catch(e){} }  box.innerHTML='<div class="card" style="margin-top:10px"><b>Label details</b><p class="small">Check and fix anything the camera misread, then save.</p>'+boxLabelMatchNote(info)+'<label>Item code</label><input id="blCode" value="'+esc(info.code)+'" oninput="blCodeWarnCheck()">'+'<div id="blCodeWarn" class="small" style="display:'+((info.codeWarn||codeLooksRisky(info.code))?'block':'none')+';color:#8a6d00">⚠ Double-check this number against the label before you save. The item number sits beside ITEM CODE, ITEM NO or A# on the label — long numbers are usually the school account or the stripes barcode. You can still save: plenty of real item numbers are not 6 digits.</div>'  +'<label>Item name</label><input id="blName" value="'+esc(info.description)+'">'  +'<label>Barcode (the stripes number — optional)</label><input id="blUpc" inputmode="numeric" value="'+esc(blKnownUpc)+'" placeholder="The number printed under the stripes — saved with this item">'  +'<label>Pack size (items per case)</label><input id="blPack" type="number" min="0" step="1" value="'+(info.packSize||'')+'" placeholder="Example: 100">'  +'<label>Unit</label><select id="blUnit"><option>cases</option><option>crates</option><option>boxes</option><option>cans</option><option>bags</option><option>packs</option><option>each</option><option>pounds</option><option>gallons</option></select>'  +'<label>Quantity on hand</label><input id="blQty" type="number" min="0" step="0.01" value="1">'  +'<label>Category</label><select id="LocationCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>'
+  +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="blChemical"'+(blKnownChem?' checked':'')+'> 🧪 This is a chemical (cleaning chemicals and such) — Buddy flags it if it is ever scanned in the same area as food</label>'  +'<label>Location</label><select id="blLocation" onchange="boxLocationChanged(this)">'+locationOptionsHTML(localStorage.getItem('ibBlLocation')||'')+'</select>'  +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="primary" onclick="saveBoxLabelItem()">💾 Save to Inventory</button></div></div>'; } // READER-FIX note for saveBoxLabelItem below: when the review screen showed a
 // barcode and the user saved, a corrected barcode now replaces a stale one
 // (was: only accepted when the item had none, so fixes were silently dropped).
-function saveBoxLabelItem(){  const name=document.getElementById('blName').value.trim();  if(!name)return alert('Please enter an item name.');  const code=document.getElementById('blCode').value.trim();  const blUpcEl=document.getElementById('blUpc');  const blUpc=blUpcEl?blUpcEl.value.trim():'';  const addQty=Number(document.getElementById('blQty').value||0);  const blLoc=document.getElementById('blLocation').value.trim();  localStorage.setItem('ibBlLocation',blLoc);  let match=null;  if(code){match=items.find(function(x){return x.barcode&&String(x.barcode).trim()===code;});}  if(!match){const nl=name.toLowerCase();  match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;});}  let matched=false;  let locClash='';  if(match){const savedLoc=match.location?String(match.location).trim():'';  if(savedLoc&&blLoc&&savedLoc.toLowerCase()!==blLoc.toLowerCase())locClash=savedLoc;  match.qty=Number(match.qty||0)+addQty;  if(!match.packSize)match.packSize=Number(document.getElementById('blPack').value||0);  if(!match.location&&blLoc)match.location=blLoc;  if(blUpc&&match.upc!==blUpc)match.upc=blUpc;  matched=true;}else{items.push({id:Date.now(),name:name,cat:document.getElementById('LocationCategory').value,location:blLoc,unit:document.getElementById('blUnit').value,packSize:Number(document.getElementById('blPack').value||0),qty:addQty,min:0,orderQty:0,barcode:code,upc:blUpc,supplierId:''});}  persist();  document.getElementById('boxLabelResult').innerHTML='';  document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓ Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');  noteSessionScan(code); const fl=document.getElementById('fastLoad');  if(fl&&fl.checked){fastLoadNext();} } function show(id){
+function saveBoxLabelItem(){  const name=document.getElementById('blName').value.trim();  if(!name)return alert('Please enter an item name.');  const code=document.getElementById('blCode').value.trim();  const blUpcEl=document.getElementById('blUpc');  const blUpc=blUpcEl?blUpcEl.value.trim():'';  const addQty=Number(document.getElementById('blQty').value||0);  const blChemEl=document.getElementById('blChemical');  const blChem=!!(blChemEl&&blChemEl.checked);  const blLoc=document.getElementById('blLocation').value.trim();  localStorage.setItem('ibBlLocation',blLoc);  let match=null;  if(code){match=items.find(function(x){return x.barcode&&String(x.barcode).trim()===code;});}  if(!match){const nl=name.toLowerCase();  match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;});}  let matched=false;  let locClash='';  if(match){const savedLoc=match.location?String(match.location).trim():'';  if(savedLoc&&blLoc&&savedLoc.toLowerCase()!==blLoc.toLowerCase())locClash=savedLoc;  match.qty=Number(match.qty||0)+addQty;  if(!match.packSize)match.packSize=Number(document.getElementById('blPack').value||0);  if(!match.location&&blLoc)match.location=blLoc;  if(blUpc&&match.upc!==blUpc)match.upc=blUpc;  if(blChem&&!match.chemical)match.chemical=true;  matched=true;}else{items.push({id:Date.now(),name:name,cat:document.getElementById('LocationCategory').value,location:blLoc,unit:document.getElementById('blUnit').value,packSize:Number(document.getElementById('blPack').value||0),qty:addQty,min:0,orderQty:0,barcode:code,upc:blUpc,chemical:blChem,supplierId:''});}  persist();  document.getElementById('boxLabelResult').innerHTML='';  document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓ Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');  noteSessionScan(code); const fl=document.getElementById('fastLoad');  if(fl&&fl.checked){fastLoadNext();} } function show(id){
   const savedScroll = window.scrollY;
  if(id!=='add') stopScanner();
  ['add','inventory','low','order','monthly','quick','history','suppliers','receive','boxlabel','eom'].forEach(x=>{
@@ -2356,7 +2359,7 @@ async function syncToCloud(allowEmpty){
    // exist in the database. If they are not there yet, that insert fails
    // and we retry with exactly the old columns — a sync must never break
    // over a column that is still on its way.
-   const fullItemRows=items.map(function(i){ const r=legacyItemRow(i); r.upc=i.upc?String(i.upc):null; r.price=(typeof itemPrice==='function')?itemPrice(i):null; return r; });
+   const fullItemRows=items.map(function(i){ const r=legacyItemRow(i); r.upc=i.upc?String(i.upc):null; r.price=(typeof itemPrice==='function')?itemPrice(i):null; r.chemical=!!i.chemical; return r; });
    const insFull=await inventoryBuddySupabase.from('inventory_items').insert(fullItemRows);
    if(insFull.error){ const insLegacy=await inventoryBuddySupabase.from('inventory_items').insert(items.map(legacyItemRow)); if(insLegacy.error)throw insLegacy.error; }
   }
@@ -2404,7 +2407,7 @@ async function loadCloudData(){
     cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();cloudStatus('☁️ Connected — the cloud copy looked empty, so I kept your last good list ('+bk.items.length+' items, saved '+String(bk.at).slice(0,10)+'). It will re-save to the cloud as you work.',true);scheduleCloudSync();return;}
   }
   suppliers=cloudSuppliers.map(s=>({id:s.id,name:s.name,contact:s.contact||''}));
-  const localUpc={}; const localPrice={}; (items||[]).forEach(function(x){ if(x&&x.upc)localUpc[String(x.id)]=x.upc; if(x&&x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; }); items=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||''}));
+  const localUpc={}; const localPrice={}; const localChem={}; (items||[]).forEach(function(x){ if(x&&x.upc)localUpc[String(x.id)]=x.upc; if(x&&x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x&&x.chemical)localChem[String(x.id)]=true; }); items=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}));
   orderedItems=(or.data||[]).map(x=>String(x.inventory_item_id));orderHistory=(hr.data||[]).map(x=>({id:x.id,itemId:x.inventory_item_id,name:x.item_name,quantity:Number(x.quantity)||0,orderedAt:x.ordered_at}));
   business=ur.data?{name:ur.data.business_name||'',type:ur.data.business_type||''}:null;
   if(ur.data&&typeof ur.data.show_prices==='boolean'){ showPrices=ur.data.show_prices; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} }
@@ -2848,19 +2851,70 @@ function readerNote(info){
   if(info&&info.reader==='vision')return 'Read with the new reader. ';
   return 'Read with the basic reader. '+((info&&info.capHit)?'The new reader has done its reads for today. ':'');
 }
+// ── V28.38: chemical scan flag. If a chemical and food get scanned in the
+// same area during a count, Buddy flags it right away and keeps the flag on
+// that area's count list — chemicals and food should not be stored together.
+// The flag only ever warns; it never blocks counting. An item counts as a
+// chemical when its 🧪 Chemical marker is on. Items saved before this
+// feature have no marker, so they count as not a chemical (nothing breaks).
+function chemItemIsChemical(it){ return !!(it&&it.chemical); }
+function chemMatchItem(code,name){
+  const c=String(code||'').trim();
+  if(c){ const m=items.find(function(x){return x.barcode&&String(x.barcode).trim()===c;}); if(m)return m; }
+  const nl=String(name||'').trim().toLowerCase();
+  if(nl){ const m2=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;}); if(m2)return m2; }
+  return null;
+}
+function chemEntryIsChemical(e){
+  if(!e)return false;
+  if(e.chemical===true)return true;
+  if(e.chemical===false)return false;
+  return chemItemIsChemical(chemMatchItem(e.code,e.name));
+}
+function chemEntryArea(e){
+  // The area a scanned case belongs to: its own row location (report rows
+  // carry one), else the area being counted (the End of Month location pick,
+  // or the Bulk Scan location pick), else the matched item's home location.
+  if(e&&e.location&&String(e.location).trim())return String(e.location).trim();
+  const s=scanSession;
+  if(s&&s.mode==='eom'&&s.location)return String(s.location).trim();
+  if(s&&s.mode==='bulk'){ const le=document.getElementById('bulkLocation'); if(le&&le.value)return String(le.value).trim(); }
+  const m=chemMatchItem(e?e.code:'',e?e.name:'');
+  if(m&&m.location)return String(m.location).trim();
+  return '';
+}
+function chemMixAreas(){
+  // Areas in this session where BOTH a chemical and a non-chemical landed.
+  const s=scanSession; if(!s||!s.entries||!s.entries.length)return [];
+  const groups={};
+  s.entries.forEach(function(e){
+    const a=chemEntryArea(e); const k=a.toLowerCase();
+    if(!groups[k])groups[k]={area:a,chem:0,food:0,chemName:'',foodName:''};
+    if(chemEntryIsChemical(e)){ groups[k].chem++; if(!groups[k].chemName)groups[k].chemName=e.name||e.code||'a chemical'; }
+    else { groups[k].food++; if(!groups[k].foodName)groups[k].foodName=e.name||e.code||'a food item'; }
+  });
+  return Object.keys(groups).map(function(k){return groups[k];}).filter(function(g){return g.chem>0&&g.food>0;});
+}
+function chemFlagHTML(){
+  const mixes=chemMixAreas(); if(!mixes.length)return '';
+  return mixes.map(function(g){
+    return '<div style="background:#f8d7da;color:#842029;border:2px solid #b02a37;border-radius:12px;padding:10px 12px;margin-bottom:10px"><b>⚠️ Chemical + food in the same area'+(g.area?(' — '+esc(g.area)):'')+'</b><div class="small" style="color:#842029">🧪 '+esc(g.chemName)+' was scanned here along with food like '+esc(g.foodName)+'. Chemicals and food shouldn\'t be stored together — double-check where the chemical really belongs. You can keep counting; this is only a warning.</div></div>';
+  }).join('');
+}
+function chemStatusNote(){ return chemMixAreas().length?' ⚠️ Chemical + food mixed in this area — see the red flag in the list.':''; }
 function scanSessionAdd(info){
   const code=String(info.code||'').trim();
   if(!code&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return;
   const ex=scanSession.entries.find(function(e){return code&&e.code===code;});
-  if(ex){ ex.count++; if(info.codeWarn===false)ex.warn=false; if(!ex.name&&info.description)ex.name=info.description; if(!ex.packSize&&info.packSize)ex.packSize=info.packSize; if(!ex.upc&&info.upc)ex.upc=info.upc; }
-  else scanSession.entries.push({code:code,name:info.description||'',packSize:info.packSize||0,packText:info.packText||'',count:1,upc:info.upc||'',warn:!!info.codeWarn||code===''||!/^\d{6}$/.test(code)});
+  if(ex){ ex.count++; if(info.codeWarn===false)ex.warn=false; if(!ex.name&&info.description)ex.name=info.description; if(!ex.packSize&&info.packSize)ex.packSize=info.packSize; if(!ex.upc&&info.upc)ex.upc=info.upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
+  else { const ne={code:code,name:info.description||'',packSize:info.packSize||0,packText:info.packText||'',count:1,upc:info.upc||'',warn:!!info.codeWarn||code===''||!/^\d{6}$/.test(code)}; const cmn=chemMatchItem(code,info.description); if(cmn)ne.chemical=chemItemIsChemical(cmn); scanSession.entries.push(ne); }
 }
 function scanEntriesHTML(){
   const s=scanSession; if(!s||!s.entries.length)return '<p class="small">Nothing scanned yet. Point the camera at each case label — every scan lands here.</p>';
-  return s.entries.map(function(e,i){
+  return chemFlagHTML()+s.entries.map(function(e,i){
     return '<div class="scanrow"><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
       +'<input style="flex:1;min-width:110px" value="'+esc(e.name)+'" placeholder="Item name" onchange="scanEntryEdit('+i+',\'name\',this.value)" aria-label="Item name">'
-      +'<span class="small">'+(e.packText?esc(e.packText):'')+scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> \u26a0 check code</b>':'')+'</span>'
+      +'<span class="small">'+(e.packText?esc(e.packText):'')+scanInListTag(e.code)+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+(e.warn?'<b style="color:#b00020"> \u26a0 check code</b>':'')+'</span>'
       +(e.report?'<select style="flex:0 0 118px" onchange="scanEntryLoc('+i+',this)" aria-label="Location for this item">'+reportLocOptionsHTML(e.location)+'</select>':'')
       +(e.price!==undefined?'<span class="small" style="flex:0 0 auto">$</span><input type="number" min="0" step="0.01" inputmode="decimal" style="flex:0 0 64px" value="'+(e.price==null?'':e.price)+'" onchange="scanEntryPrice('+i+',this.value)" aria-label="Price for this item">':'')
       +(e.dup?'<b style="color:#b00020"> \u26a0 in the file twice \u2014 first one kept</b>':'')
@@ -2956,7 +3010,7 @@ async function readBulkLabel(event){
     if(!info.code&&!info.description){ status.textContent='Could not read that label — try a closer, straight-on photo.'; return; }
     scanSessionAdd(info);
     noteSessionScan(info.code);
-    status.textContent='Scanned: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Scan the next case, or file them all when you are done.';
+    status.textContent='Scanned: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Scan the next case, or file them all when you are done.'+chemStatusNote();
     renderScanSession();
   }catch(e){ status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); }
 }
@@ -3009,7 +3063,7 @@ async function readEomLabel(event){
     const info=await fastScanPhoto(file,status);
     if(!info.code&&!info.description){ status.textContent='Could not read that label — try a closer, straight-on photo.'; return; }
     scanSessionAdd(info);
-    status.textContent='Counted: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Keep going — scan the next case.';
+    status.textContent='Counted: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Keep going — scan the next case.'+chemStatusNote();
     renderScanSession();
   }catch(e){ status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); }
 }
@@ -3106,7 +3160,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     scanSessionAdd(info);
     noteSessionScan(info.code);
     var st=document.getElementById(sessStatusId);
-    if(st) st.textContent='Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.';
+    if(st) st.textContent='Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'');
     renderScanSession();
     try{ if(navigator.vibrate) navigator.vibrate(50); }catch(e){}
   }

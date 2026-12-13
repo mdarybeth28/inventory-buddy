@@ -70,7 +70,10 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
  body.print-inv #invPrint{display:block!important}
  body.print-inv #invPrint .card{box-shadow:none}
 }
-.doors{display:grid;grid-template-columns:1fr 1fr;gap:10px}.doors button{padding:16px 10px;font-size:17px;font-weight:700;line-height:1.3;color:#009e9b}.doors button small{display:block;font-size:11.5px;font-weight:400;opacity:.85;margin-top:3px;line-height:1.4;color:#007000}body.team-mode .owner-act,body.pin-locked .owner-act{display:none!important}</style></head>
+.doors{display:grid;grid-template-columns:1fr 1fr;gap:10px}.doors button{padding:16px 10px;font-size:17px;font-weight:700;line-height:1.3;color:#009e9b}.doors button small{display:block;font-size:11.5px;font-weight:400;opacity:.85;margin-top:3px;line-height:1.4;color:#007000}body.team-mode .owner-act,body.pin-locked .owner-act{display:none!important}
+/* Peek (v28.43): sample inventory only. Scan/load, forms, counts,
+   orders, reports/print, settings/team, help tours stay out of sight. */
+body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstLoadBanner,body.peek-mode .doors,body.peek-mode #moreNavWrap,body.peek-mode #statOrderCard,body.peek-mode #howToHome,body.peek-mode #add,body.peek-mode #quick,body.peek-mode #scanner,body.peek-mode #monthly,body.peek-mode #eom,body.peek-mode #suppliers,body.peek-mode #receive,body.peek-mode #boxlabel,body.peek-mode #history,body.peek-mode #order,body.peek-mode #backupExportCard,body.peek-mode #invPrint,body.peek-mode #inventory button,body.peek-mode #low button,body.peek-mode #inventory p.no-print{display:none!important}</style></head>
 <body><div id="appReady">✓ Ready</div>
 <header><h1>📦 Inventory Buddy</h1><div class="sub">School inventory, made simpler.</div></header>
 <main>
@@ -81,7 +84,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
     <label>Password</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters">
     <button type="button" class="primary" onclick="cloudSignIn()">Sign In</button>
     <button type="button" class="secondary" style="width:100%;margin-top:10px;background:#177245;color:#fff" onclick="peekSignIn()">👀 Peek inside a sample school — no signup</button>
-    <p class="small" style="margin:6px 0 0">A real, working Inventory Buddy with a pretend school's inventory in it. Poke around free — nothing to sign up for.</p>
+    <p class="small" style="margin:6px 0 0">A quick look at a pretend school's inventory list — just a peek, nothing to sign up for. The full app is for paying kitchens and districts.</p>
     <div id="teamDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
       <button type="button" class="secondary" style="width:100%" onclick="toggleTeamForm()">👥 On a team? Join with a team code</button>
       <div id="teamForm" class="hidden" style="margin-top:10px;text-align:left">
@@ -168,7 +171,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
     </div>
   </div>
   <div id="peekBanner" class="hidden" style="background:#fdf3d7;border:2px solid #c9930a;border-radius:12px;padding:12px 16px;margin-top:12px;font-size:15px">
-    👀 <strong>You're peeking at a sample school.</strong> Poke around all you like — it tidies itself back up for the next visitor, so don't keep anything real here.
+    👀 <strong>This is just a peek at a sample school.</strong> You can see the sample inventory list and what's low — tap Total Items or Low Stock below. The full app is for paying kitchens and districts. Want a real look around? Email Mary at <a href="mailto:myinventorybuddy@outlook.com">myinventorybuddy@outlook.com</a> and she can send you a login.
     <button type="button" class="secondary" onclick="cloudSignOut()" style="margin-left:8px">Sign out</button>
   </div>
 </section>
@@ -201,7 +204,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <div class="dashboard no-print">
   <div class="stat" role="button" tabindex="0" onclick="showAndGo('inventory')"><div class="num" id="statItems">0</div><div class="label">📦 Total Items</div></div>
   <div class="stat" role="button" tabindex="0" onclick="showAndGo('low')"><div class="num" id="statLow">0</div><div class="label">⚠️ Low Stock</div></div>
-  <div class="stat" role="button" tabindex="0" onclick="showAndGo('order')"><div class="num" id="statOrder">0</div><div class="label">📝 To Order</div></div>
+  <div class="stat" id="statOrderCard" role="button" tabindex="0" onclick="showAndGo('order')"><div class="num" id="statOrder">0</div><div class="label">📝 To Order</div></div>
 </div>
 <div class="doors no-print">
   <button type="button" onclick="showAndGo('boxlabel')">📦 Scan In<small>Box Label • Bulk Scan • First Load • Add by hand</small></button>
@@ -209,7 +212,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
   <button type="button" onclick="showAndGo('quick')">🧮 Count<small>Quick Count • Monthly • End of Month</small></button>
   <button type="button" onclick="showAndGo('order')">🧾 Orders<small>Order List • Receive • History</small></button>
 </div>
-<div class="no-print" style="margin-top:10px">
+<div class="no-print" id="moreNavWrap" style="margin-top:10px">
   <button type="button" class="secondary" style="width:100%" onclick="document.getElementById('moreNav').classList.toggle('hidden')">⋯ More</button>
   <div id="moreNav" class="grid nav hidden" style="margin-top:10px">
     <button type="button" onclick="showAndGo('suppliers')">🏢 Suppliers</button>
@@ -414,7 +417,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 </div>
 </section>
 
-<details class="card no-print">
+<details class="card no-print" id="backupExportCard">
 <summary style="cursor:pointer"><h3>💾 Backup, Export & Print</h3></summary>
 <div class="small">Three copies of your list: <b>Export Backup</b> saves a file Buddy can restore from later. <b>Export List</b> saves a spreadsheet of your inventory you can open in Excel or Sheets. <b>Print Inventory</b> prints your whole list on paper.</div>
 <button type="button" class="secondary" onclick="backup()">⬇️ Export Backup</button>
@@ -422,7 +425,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.42</div>
+<div class="card small no-print">Version 28.43</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -2432,11 +2435,28 @@ async function cloudSignIn(){const email=document.getElementById('authEmail')?.v
    every other account). The password below is public on
    purpose: this account holds nothing but the sample. The
    cloud label reader stays off here (it runs on Mary's reader
-   allowance — peek scans fall back to the on-device reader),
-   and Tell Mary stays shut: the sample is for looking around. */
+   allowance), and Tell Mary stays shut. V28.43 (Mary, 2026-12-13):
+   the peek shows SOME only — the sample inventory list and low
+   stock. Scan/load readers, add/edit/delete, counts, orders,
+   reports/exports/print, settings/team codes, prices, and the
+   How To tour are hidden and blocked below; a real look around
+   goes through Mary, who can send a login. Client-side only:
+   the page code itself can still be inspected in a browser. */
 const PEEK_EMAIL='affiliatefindstools+buddypeek@gmail.com';
 const PEEK_PW=['PeekSample','2026','buddy'].join('-');
 let buddyPeekKnown=false;
+
+/* peek-gate-start */
+let buddyPeekMode=false;
+const BUDDY_PEEK_SCREENS=['inventory','low'];
+function buddyPeekAllows(id){return !buddyPeekMode||BUDDY_PEEK_SCREENS.indexOf(id)>=0;}
+function applyBuddyPeekMode(on){buddyPeekMode=!!on;document.body.classList.toggle('peek-mode',buddyPeekMode);const b=document.getElementById('peekBanner');if(b)b.classList.toggle('hidden',!buddyPeekMode);}
+const showBeforePeekLimit=show;
+show=function(id){return showBeforePeekLimit(buddyPeekAllows(id)?id:'inventory');};
+['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','saveBoxLabelItem','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
+const cloudSignOutBeforePeekLimit=cloudSignOut;
+cloudSignOut=async function(){const r=await cloudSignOutBeforePeekLimit();applyBuddyPeekMode(false);return r;};
+/* peek-gate-end */
 async function currentUserIsPeek(){try{const {data:{user}}=await inventoryBuddySupabase.auth.getUser();return !!(user&&user.email&&user.email.toLowerCase()===PEEK_EMAIL);}catch(e){return false;}}
 async function peekSignIn(){const {error}=await inventoryBuddySupabase.auth.signInWithPassword({email:PEEK_EMAIL,password:PEEK_PW});if(error)return alert('The sample door is stuck just now — try again in a bit.');await loadCloudData();}
 function buddyPeekSample(){
@@ -2470,14 +2490,13 @@ async function ensureBuddyPeek(){
  if(curNames===sampleNames)return;
  items=sample.items;suppliers=sample.suppliers;orderedItems=sample.orderedItems;orderHistory=sample.orderHistory;snapshots=[];
  business={name:'Sample Elementary',type:'School Cafeteria'};
- showPrices=true;try{localStorage.setItem('inventoryBuddyShowPrices','1');}catch(e){}
  try{localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));}catch(e){}
  render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();if(typeof applyPriceVisibility==='function')applyPriceVisibility();
- cloudStatus('👀 Sample school loaded — poke around all you like.',true);
+ cloudStatus('👀 Sample school loaded — this is just a peek.',true);
  await syncToCloud(true);
 }
 const loadCloudDataPlain=loadCloudData;
-loadCloudData=async function(){await loadCloudDataPlain();if(await currentUserIsPeek()){try{await ensureBuddyPeek();}catch(e){console.error('Peek seed error',e);}}};
+loadCloudData=async function(){applyBuddyPeekMode(await currentUserIsPeek());await loadCloudDataPlain();if(buddyPeekMode){try{await ensureBuddyPeek();render();show('inventory');}catch(e){console.error('Peek seed error',e);}}};
 /* ---------- Team login + owner PIN (V28.33, 2026-12-01) ----------
    Team: the owner holds a code (team_codes, one per owner). A helper
    taps "Join a team", types the code + just a first name, and counts
@@ -2498,7 +2517,7 @@ function pinIsSet(){return !!ownerPinHash;}
 function ownerUnlocked(){try{return sessionStorage.getItem('ibOwnerUnlocked')==='1';}catch(e){return false;}}
 function setOwnerUnlocked(v){try{if(v)sessionStorage.setItem('ibOwnerUnlocked','1');else sessionStorage.removeItem('ibOwnerUnlocked');}catch(e){}}
 function ownerLocked(){return !teamMode()&&pinIsSet()&&!ownerUnlocked();}
-window.ibPricesBlocked=function(){return teamMode()||ownerLocked();};
+window.ibPricesBlocked=function(){return buddyPeekMode||teamMode()||ownerLocked();};
 async function hashPin(pin){
   const s='ib-pin:'+pin;
   if(window.crypto&&crypto.subtle){try{const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');}catch(e){}}

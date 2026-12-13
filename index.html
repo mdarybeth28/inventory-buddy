@@ -106,10 +106,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
       <p class="small" style="margin:10px 0 0;text-align:left">🔒 No ads, and I don't track people like other apps do. I don't sell your info, ever. I don't listen to conversations, and Buddy doesn't need message or contacts permission — none of that mess. The camera is only for barcode scans and photos you choose to take. On a real account, a label or paper photo you choose for the reader is sent to Buddy's reading service through Supabase so it can read it; a help photo only goes to me if you tap “Send this photo to Mary.” The school sign-in is an email and password. Team helpers join with a team code and their first name, and your team only sees its own kitchen. Your inventory is what your school puts in it, and I don't look at it. Buddy doesn't ask for card or bank info.</p>
     </div>
   </div>
-    <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💌 <a href="https://mary-beth-s-finds.kit.com/3eefa99128">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
-    <p class="small" style="margin-top:10px">📖 <a href="https://chaoslifehacks.com">My blog: Chaos Life Hacks</a> — little fixes for everyday chaos.</p>
-    <p class="small" style="margin-top:10px">💚 <a href="https://www.facebook.com/profile.php?id=61597367587276" target="_blank" rel="noopener">Find us on Facebook</a> — My Inventory Buddy Kitchen &amp; Cafeteria Inventory.</p>
-    <p class="small" style="margin-top:10px">👥 <a href="https://www.facebook.com/groups/affiliatefindstools" target="_blank" rel="noopener">Amazon Beginners &amp; Beyond group</a></p>
+    <p class="small" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">💚 <a href="https://www.facebook.com/profile.php?id=61597367587276" target="_blank" rel="noopener">Find us on Facebook</a> — My Inventory Buddy Kitchen &amp; Cafeteria Inventory.</p>
   </div>
   <div id="teamBox" class="hidden" style="margin-top:10px">
     <div class="small">👥 Counting as <b id="teamWho"></b> at <b id="teamWhere"></b></div>
@@ -425,9 +422,16 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.39</div>
+<div class="card small no-print">Version 28.40</div>
 <section id="invPrint"></section>
 </main>
+<div style="max-width:760px;margin:auto;padding:0 16px 16px">
+  <div class="card no-print" style="margin:0">
+    <p class="small" style="margin:0">💌 <a href="https://mary-beth-s-finds.kit.com/3eefa99128">Join Mary's email list</a> — Mary Beth's Finds: new finds, printables, and app news, straight to your inbox. No spam, just the good stuff.</p>
+    <p class="small" style="margin-top:10px">📖 <a href="https://chaoslifehacks.com">My blog: Chaos Life Hacks</a> — little fixes for everyday chaos.</p>
+    <p class="small" style="margin-top:10px">👥 <a href="https://www.facebook.com/groups/affiliatefindstools" target="_blank" rel="noopener">Amazon Beginners &amp; Beyond group</a></p>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -4199,7 +4203,7 @@ function guideParseCSV(text){
 (function(){
   'use strict';
   var GATE_HASH='adcbbd39b637bce5dbbf17f09be56a108c568b96ce0a8b825bdd0d6968d2bb10';
-  var testUser=null, draftDays=[], linkTarget=null;
+  var testUser=null, draftDays=[], linkTarget=null, menuView='month', renderedGroups=[];
 
   function esc2(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function pad(n){return String(n).padStart(2,'0');}
@@ -4281,7 +4285,64 @@ function guideParseCSV(text){
     if(!(isFinite(min)&&min>0))return {kind:'unknown',text:'Buddy shows '+qty+(unit?' '+unit:'')+'. No minimum is set, so Buddy cannot call it low.'};
     return {kind:'ok',text:'✅ Buddy shows '+qty+(unit?' '+unit:'')+', minimum '+min+'.'};
   }
-  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag};
+
+  // Combined saved view: one menu item once, with the days it is served.
+  // Only exact repeats combine after case/punctuation/spacing cleanup and
+  // a few narrow letter-reader fixes (19% milk, Hot Rol, Com). Ambiguous
+  // reads stay separate; Buddy never guesses that unlike foods are the same.
+  function cleanMenuText(s){
+    return String(s||'').replace(/\s+/g,' ').trim()
+      .replace(/\b19%\s+(White|Chocolate)\s+Milk\b/i,'1% $1 Milk')
+      .replace(/\bHot Rol\b/i,'Hot Roll')
+      .replace(/\bCom\b/g,'Corn');
+  }
+  function menuKey(s){return cleanMenuText(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();}
+  function combineMenuDays(days,itemLinks){
+    var by={}, order=[];
+    (Array.isArray(days)?days:[]).forEach(function(d){
+      if(!d||d.noMeal)return;
+      (Array.isArray(d.lines)?d.lines:[]).forEach(function(l){
+        var text=cleanMenuText(l&&l.text), key=menuKey(text); if(!key)return;
+        if(!by[key]){by[key]={key:key,text:text,dates:[],legacyIds:[]};order.push(key);}
+        if(by[key].dates.indexOf(d.date)<0)by[key].dates.push(d.date);
+        if(l.itemId&&by[key].legacyIds.indexOf(String(l.itemId))<0)by[key].legacyIds.push(String(l.itemId));
+      });
+    });
+    return order.map(function(key){
+      var g=by[key]; g.dates.sort();
+      // A saved itemLinks entry (even an empty one) wins, so removing a
+      // code cannot make an old per-day link pop back up.
+      g.itemIds=(itemLinks&&Object.prototype.hasOwnProperty.call(itemLinks,key)&&Array.isArray(itemLinks[key]))
+        ? itemLinks[key].map(String).filter(function(x,i,a){return x&&a.indexOf(x)===i;})
+        : g.legacyIds.slice();
+      delete g.legacyIds; return g;
+    }).sort(function(a,b){return a.text.localeCompare(b.text);});
+  }
+  function servingDays(dates){
+    var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], parts=[], seen={};
+    (dates||[]).slice().sort().forEach(function(s){
+      var p=String(s).split('-'); if(p.length!==3)return;
+      var k=p[0]+'-'+p[1]; if(!seen[k]){seen[k]={label:months[+p[1]-1]+' ',days:[]};parts.push(seen[k]);}
+      seen[k].days.push(String(+p[2]));
+    });
+    return parts.map(function(x){return x.label+x.days.join(', ');}).join(' · ');
+  }
+  function servingWeek(today){
+    var d=new Date(today||new Date()); d.setHours(12,0,0,0);
+    var day=d.getDay();
+    // On a weekend, "this week" means the serving week coming up.
+    if(day===0)d.setDate(d.getDate()+1); else if(day===6)d.setDate(d.getDate()+2);
+    else d.setDate(d.getDate()-(day-1));
+    var out=[]; for(var i=0;i<5;i++){var x=new Date(d);x.setDate(d.getDate()+i);out.push(isoDate(x));}
+    return out;
+  }
+  function combinedCount(linked){
+    if(!linked||linked.length<2||linked.some(function(i){return !i||!isFinite(Number(i.qty))||!String(i.unit||'').trim();}))return null;
+    var units=linked.map(function(i){return String(i.unit).trim().toLowerCase();});
+    if(units.some(function(u){return u!==units[0];}))return null;
+    return {qty:linked.reduce(function(n,i){return n+Number(i.qty);},0),unit:String(linked[0].unit).trim()};
+  }
+  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount};
 
   function storageKey(){return 'ibMenuTest:'+String(testUser&&testUser.id||'');}
   function loadSaved(){try{var d=JSON.parse(localStorage.getItem(storageKey())||'null');return d&&Array.isArray(d.days)?d:null;}catch(e){return null;}}
@@ -4322,37 +4383,72 @@ function guideParseCSV(text){
     var data=loadSaved();
     if(!data||!data.days.length){box.innerHTML='<p class="small">No test menu saved on this device yet.</p>';return;}
     var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    box.innerHTML='<h3>Saved test menu</h3><p class="small">Tap Link on a meal line and pick the real Buddy item yourself. Buddy will not guess the link, create an item, or change a count. The menu has no case quantities, so this only checks the count and minimum already in Buddy.</p>'
-      +data.days.map(function(d,di){
-        if(d.noMeal)return '<div style="border:1px solid #ddd;border-radius:12px;padding:10px;margin:10px 0"><b>'+esc2(niceDate(d.date))+'</b><div>🚫 '+esc2(d.note||'No Meals Served')+'</div></div>';
-        return '<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:10px 0"><b>'+esc2(niceDate(d.date))+'</b>'
-        +d.lines.map(function(l,li){
-          var item=l.itemId?inv.find(function(x){return String(x.id)===String(l.itemId);}):null;
-          var flag=l.itemId?stockFlag(item):null;
-          return '<div style="border-top:1px solid #eee;padding:8px 0"><div>'+esc2(l.text)+'</div>'
-            +(l.itemId?'<div class="small"><b>Linked:</b> '+esc2(item?item.name:'missing item')+'<br>'+esc2(flag.text)+'</div>':'<div class="small">Not linked yet.</div>')
-            +'<button type="button" class="secondary" data-menu-link="'+di+':'+li+'">'+(l.itemId?'Change link':'Link to Buddy item')+'</button>'
-            +(l.itemId?' <button type="button" class="secondary" data-menu-unlink="'+di+':'+li+'">Unlink</button>':'')+'</div>';
-        }).join('')+'</div>';
-      }).join('')
+    var week=servingWeek();
+    var groups=combineMenuDays(data.days,data.itemLinks);
+    if(menuView==='week'){
+      groups=groups.map(function(g){var c={key:g.key,text:g.text,itemIds:g.itemIds.slice(),dates:g.dates.filter(function(d){return week.indexOf(d)>=0;})};return c;})
+        .filter(function(g){return g.dates.length;});
+    }
+    renderedGroups=groups;
+    var noMeals=data.days.filter(function(d){return d.noMeal&&(menuView!=='week'||week.indexOf(d.date)>=0);});
+    box.innerHTML='<h3>Saved test menu</h3>'
+      +'<div class="row" style="margin:8px 0"><button type="button" class="'+(menuView==='week'?'primary':'secondary')+'" id="ibMenuWeek">This week</button>'
+      +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" id="ibMenuWholeMonth">Whole month</button></div>'
+      +(menuView==='week'?'<p class="small">'+esc2(servingDays(week))+'</p>':'')
+      +(noMeals.length?'<p class="small">🚫 No meals: '+esc2(servingDays(noMeals.map(function(d){return d.date;})))+'</p>':'')
+      +(groups.length?groups.map(function(g,gi){
+          var linked=g.itemIds.map(function(id){return inv.find(function(x){return String(x.id)===String(id);})||null;});
+          var total=combinedCount(linked);
+          var codes=g.itemIds.map(function(id,i){
+            var item=linked[i];
+            if(!item)return '<div class="small" style="margin-top:6px">⚠️ A linked code is not in Buddy anymore. <button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
+            var detail;
+            if(g.itemIds.length===1)detail=stockFlag(item).text;
+            else{
+              var qty=Number(item.qty), min=Number(item.min), unit=String(item.unit||'').trim();
+              detail=isFinite(qty)?('Buddy shows '+qty+(unit?' '+unit:'')+((isFinite(min)&&min>0)?' · minimum '+min:' · no minimum set')+'.'):'No count saved for this code.';
+            }
+            return '<div class="small" style="margin-top:6px"><b>'+esc2(item.name)+(item.barcode?' · #'+esc2(item.barcode):'')+'</b><br>'+esc2(detail)
+              +' <button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
+          }).join('');
+          return '<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
+            +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDays(g.dates))+'</div>'
+            +codes
+            +(g.itemIds.length>1?(total?'<div class="small"><b>Together: '+esc2(total.qty)+' '+esc2(total.unit)+'.</b> Each code keeps its own minimum.</div>'
+                                       :'<div class="small">Codes stay separate — Buddy cannot safely add different or missing units.</div>'):'')
+            +'<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button></div>';
+        }).join('')
+        :'<p class="small">Nothing served '+(menuView==='week'?'this week':'in this menu')+'.</p>')
       +'<div id="ibMenuLinkBox"></div><button type="button" class="danger" id="ibMenuDelete">Delete this test menu</button>';
-    box.querySelectorAll('[data-menu-link]').forEach(function(b){b.onclick=function(){var p=b.getAttribute('data-menu-link').split(':');openLinker(+p[0],+p[1]);};});
-    box.querySelectorAll('[data-menu-unlink]').forEach(function(b){b.onclick=function(){var p=b.getAttribute('data-menu-unlink').split(':');var d=loadSaved();d.days[+p[0]].lines[+p[1]].itemId='';saveData(d);renderSaved();};});
+    document.getElementById('ibMenuWeek').onclick=function(){menuView='week';renderSaved();};
+    document.getElementById('ibMenuWholeMonth').onclick=function(){menuView='month';renderSaved();};
+    box.querySelectorAll('[data-menu-link]').forEach(function(b){b.onclick=function(){openLinker(+b.getAttribute('data-menu-link'));};});
+    box.querySelectorAll('[data-menu-remove-code]').forEach(function(b){b.onclick=function(){
+      var p=b.getAttribute('data-menu-remove-code').split(':'), g=renderedGroups[+p[0]]; if(!g)return;
+      var d=loadSaved(); d.itemLinks=d.itemLinks||{};
+      d.itemLinks[g.key]=g.itemIds.filter(function(_,i){return i!==+p[1];});
+      saveData(d);renderSaved();status('Code removed. The other codes and inventory counts were not touched.');
+    };});
     document.getElementById('ibMenuDelete').onclick=function(){if(confirm('Delete this test menu? Your inventory will not be touched.')){localStorage.removeItem(storageKey());renderSaved();status('Test menu deleted. Inventory was not touched.');}};
   }
-  function openLinker(di,li){
-    var data=loadSaved(); if(!data)return; linkTarget={di:di,li:li};
-    var line=data.days[di].lines[li];
+  function openLinker(gi){
+    var data=loadSaved(); if(!data)return;
+    var group=renderedGroups[gi]; if(!group)return; linkTarget={key:group.key};
     var box=document.getElementById('ibMenuLinkBox');
-    box.innerHTML='<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><b>Link “'+esc2(line.text)+'”</b><p class="small">Search your real Buddy items, then tap the right one.</p><input type="search" id="ibMenuItemSearch" placeholder="Search item name or item #"><div id="ibMenuItemResults"></div></div>';
+    box.innerHTML='<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><b>Link “'+esc2(group.text)+'”</b><p class="small">Search your real Buddy items, then tap the right code. The same food can have more than one code — add another after if it needs it.</p><input type="search" id="ibMenuItemSearch" placeholder="Search item name or item #"><div id="ibMenuItemResults"></div></div>';
     var input=document.getElementById('ibMenuItemSearch');
     function draw(){
       var q=input.value.trim().toLowerCase(), inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-      var found=inv.filter(function(i){return !q||String(i.name||'').toLowerCase().indexOf(q)>=0||String(i.barcode||'').toLowerCase().indexOf(q)>=0;}).slice(0,30);
+      var found=inv.filter(function(i){return group.itemIds.indexOf(String(i.id))<0&&(!q||String(i.name||'').toLowerCase().indexOf(q)>=0||String(i.barcode||'').toLowerCase().indexOf(q)>=0);}).slice(0,30);
       document.getElementById('ibMenuItemResults').innerHTML=found.length?found.map(function(i){
         return '<button type="button" class="secondary" style="display:block;width:100%;text-align:left;margin:6px 0" data-pick-item="'+esc2(i.id)+'">'+esc2(i.name)+(i.barcode?' · #'+esc2(i.barcode):'')+'<br><small>'+esc2(stockFlag(i).text)+'</small></button>';
-      }).join(''):'<p class="small">No Buddy item matches that search. Nothing was created.</p>';
-      document.querySelectorAll('[data-pick-item]').forEach(function(b){b.onclick=function(){var d=loadSaved();d.days[linkTarget.di].lines[linkTarget.li].itemId=b.getAttribute('data-pick-item');saveData(d);renderSaved();status('Linked. No inventory count changed.');};});
+      }).join(''):'<p class="small">No other Buddy item matches that search. Nothing was created.</p>';
+      document.querySelectorAll('[data-pick-item]').forEach(function(b){b.onclick=function(){
+        var d=loadSaved(); d.itemLinks=d.itemLinks||{};
+        var ids=group.itemIds.slice(), id=b.getAttribute('data-pick-item');
+        if(ids.indexOf(id)<0)ids.push(id);
+        d.itemLinks[linkTarget.key]=ids; saveData(d);renderSaved();status('Linked for every serving day. No inventory count changed.');
+      };});
     }
     input.oninput=draw; draw(); if(box.scrollIntoView)box.scrollIntoView({block:'center'}); input.focus();
   }

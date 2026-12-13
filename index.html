@@ -422,7 +422,7 @@ body:not(.authenticated) #authForm:before{content:"Sign in to continue. Inventor
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.41</div>
+<div class="card small no-print">Version 28.42</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -4334,7 +4334,41 @@ function guideParseCSV(text){
     if(units.some(function(u){return u!==units[0];}))return null;
     return {qty:linked.reduce(function(n,i){return n+Number(i.qty);},0),unit:String(linked[0].unit).trim()};
   }
-  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount};
+  // Servings are entered by Mary for a serving day. Buddy does not guess
+  // a number, work out cases, or change an inventory count from them.
+  function cleanServingValue(v){
+    if(v==null||String(v).trim()==='')return null;
+    var n=Number(v);
+    return isFinite(n)&&n>0&&Math.floor(n)===n?n:undefined;
+  }
+  function savedServings(data){
+    var out={}, src=(data&&data.servings&&typeof data.servings==='object')?data.servings:{};
+    Object.keys(src).forEach(function(d){var n=cleanServingValue(src[d]);if(n)out[d]=n;});
+    return out;
+  }
+  function servingDaysWithCounts(dates,servings){
+    var list=(dates||[]).slice().sort();
+    if(!list.some(function(d){return cleanServingValue(servings&&servings[d]);}))return servingDays(list);
+    return list.map(function(d){var n=cleanServingValue(servings&&servings[d]);return servingDays([d])+(n?' · '+n+' servings':'');}).join('; ');
+  }
+  function savedUnitServings(data){
+    var out={}, src=(data&&data.servingsPerUnit&&typeof data.servingsPerUnit==='object')?data.servingsPerUnit:{};
+    Object.keys(src).forEach(function(id){var n=cleanServingValue(src[id]);if(n)out[id]=n;});
+    return out;
+  }
+  function servingUnit(item){
+    var units={cases:'case',crates:'crate',boxes:'box',cans:'can',bags:'bag',packs:'pack',pounds:'pound',lbs:'pound',gallons:'gallon',each:'one'};
+    return units[String(item&&item.unit||'').trim().toLowerCase()]||'';
+  }
+  function servingsOnHand(item,perUnit){
+    var n=cleanServingValue(perUnit), qty=Number(item&&item.qty);
+    // Buddy's packSize is items per package and may come from lbs/bags text,
+    // so it is never treated as servings. Only Mary's own number for this
+    // item's real counted unit (case, bag, pound, and so on) can be used.
+    if(!item||!n||!isFinite(qty)||qty<0||!servingUnit(item))return null;
+    return Math.round(qty*n);
+  }
+  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount,cleanServingValue:cleanServingValue,savedServings:savedServings,servingDaysWithCounts:servingDaysWithCounts,savedUnitServings:savedUnitServings,servingUnit:servingUnit,servingsOnHand:servingsOnHand};
 
   function storageKey(){return 'ibMenuTest:'+String(testUser&&testUser.id||'');}
   function loadSaved(){try{var d=JSON.parse(localStorage.getItem(storageKey())||'null');return d&&Array.isArray(d.days)?d:null;}catch(e){return null;}}
@@ -4383,11 +4417,17 @@ function guideParseCSV(text){
     }
     renderedGroups=groups;
     var noMeals=data.days.filter(function(d){return d.noMeal&&(menuView!=='week'||week.indexOf(d.date)>=0);});
+    var servings=savedServings(data), unitServings=savedUnitServings(data);
+    var servingDates=data.days.filter(function(d){return d&&!d.noMeal&&(menuView!=='week'||week.indexOf(d.date)>=0);})
+      .map(function(d){return d.date;}).filter(function(d,i,a){return d&&a.indexOf(d)===i;}).sort();
     box.innerHTML='<h3>Saved test menu</h3>'
       +'<div class="row" style="margin:8px 0"><button type="button" class="'+(menuView==='week'?'primary':'secondary')+'" id="ibMenuWeek">This week</button>'
       +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" id="ibMenuWholeMonth">Whole month</button></div>'
       +(menuView==='week'?'<p class="small">'+esc2(servingDays(week))+'</p>':'')
       +(noMeals.length?'<p class="small">🚫 No meals: '+esc2(servingDays(noMeals.map(function(d){return d.date;})))+'</p>':'')
+      +(servingDates.length?'<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:10px 0"><h3 style="margin:0 0 4px">Servings needed</h3><p class="small" style="margin:0 0 8px">One number for each serving day. Leave a day blank if you do not need it.</p>'
+        +servingDates.map(function(d){return '<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1" for="ibMenuServings-'+esc2(d)+'">'+esc2(servingDays([d]))+'</label><input id="ibMenuServings-'+esc2(d)+'" data-menu-servings="'+esc2(d)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(servings[d]||'')+'" style="width:120px;margin:0"></div>';}).join('')
+        +'<button type="button" class="primary" id="ibMenuSaveServings" style="margin-top:8px">💾 Save servings</button></div>':'')
       +(groups.length?groups.map(function(g,gi){
           var linked=g.itemIds.map(function(id){return inv.find(function(x){return String(x.id)===String(id);})||null;});
           var total=combinedCount(linked);
@@ -4400,11 +4440,14 @@ function guideParseCSV(text){
               var qty=Number(item.qty), min=Number(item.min), unit=String(item.unit||'').trim();
               detail=isFinite(qty)?('Buddy shows '+qty+(unit?' '+unit:'')+((isFinite(min)&&min>0)?' · minimum '+min:' · no minimum set')+'.'):'No count saved for this code.';
             }
+            var perUnit=unitServings[String(id)], onHand=servingsOnHand(item,perUnit), unitOne=servingUnit(item);
             return '<div class="small" style="margin-top:6px"><b>'+esc2(item.name)+(item.barcode?' · #'+esc2(item.barcode):'')+'</b><br>'+esc2(detail)
-              +' <button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
+              +(onHand!=null?'<br>About '+esc2(onHand)+' servings on hand, using your number.':(perUnit?'<br>Buddy cannot work out servings until this item has a clear unit.':''))
+              +'<div class="row" style="gap:8px;margin:6px 0"><label style="margin:0;flex:1">'+(unitOne?'Servings per '+esc2(unitOne):'Servings in one')+' <span class="small">(optional)</span></label><input data-menu-unit-servings="'+esc2(id)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(perUnit||'')+'" style="width:110px;margin:0"></div>'
+              +'<button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
           }).join('');
           return '<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
-            +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDays(g.dates))+'</div>'
+            +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDaysWithCounts(g.dates,servings))+'</div>'
             +codes
             +(g.itemIds.length>1?(total?'<div class="small"><b>Together: '+esc2(total.qty)+' '+esc2(total.unit)+'.</b> Each code keeps its own minimum.</div>'
                                        :'<div class="small">Codes stay separate — Buddy cannot safely add different or missing units.</div>'):'')
@@ -4414,6 +4457,25 @@ function guideParseCSV(text){
       +'<div id="ibMenuLinkBox"></div><button type="button" class="danger" id="ibMenuDelete">Delete this test menu</button>';
     document.getElementById('ibMenuWeek').onclick=function(){menuView='week';renderSaved();};
     document.getElementById('ibMenuWholeMonth').onclick=function(){menuView='month';renderSaved();};
+    var saveServings=document.getElementById('ibMenuSaveServings');
+    if(saveServings)saveServings.onclick=function(){
+      var d=loadSaved(); if(!d)return;
+      var next=savedServings(d), bad=false;
+      box.querySelectorAll('[data-menu-servings]').forEach(function(input){
+        var date=input.getAttribute('data-menu-servings'), n=cleanServingValue(input.value);
+        if(n===undefined)bad=true; else if(n===null)delete next[date]; else next[date]=n;
+      });
+      if(bad){status('Servings need to be a whole number, or leave the day blank. Nothing was saved.');return;}
+      d.servings=next; saveData(d); renderSaved(); status('Servings saved. Inventory counts were not touched.');
+    };
+    box.querySelectorAll('[data-menu-unit-servings]').forEach(function(input){input.onchange=function(){
+      var n=cleanServingValue(input.value);
+      if(n===undefined){status('That servings number needs to be a whole number, or leave it blank. Nothing was saved.');renderSaved();return;}
+      var d=loadSaved(); if(!d)return;
+      d.servingsPerUnit=savedUnitServings(d);
+      if(n===null)delete d.servingsPerUnit[input.getAttribute('data-menu-unit-servings')]; else d.servingsPerUnit[input.getAttribute('data-menu-unit-servings')]=n;
+      saveData(d); renderSaved(); status('Servings number saved in the menu test only. Inventory was not touched.');
+    };});
     box.querySelectorAll('[data-menu-link]').forEach(function(b){b.onclick=function(){openLinker(+b.getAttribute('data-menu-link'));};});
     box.querySelectorAll('[data-menu-remove-code]').forEach(function(b){b.onclick=function(){
       var p=b.getAttribute('data-menu-remove-code').split(':'), g=renderedGroups[+p[0]]; if(!g)return;

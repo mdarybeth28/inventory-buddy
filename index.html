@@ -428,7 +428,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.48</div>
+<div class="card small no-print">Version 28.49</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1159,7 +1159,7 @@ function mergeVisionLabel(a,b){
 async function visionLabelInfo(file){
   const v=sanitizeVisionLabel(await visionRead(file,'label'));
   const code=v.code, desc=v.description, pack=v.packSize;
-  if(!code&&!desc&&!pack)return null;
+  if(!code&&!desc&&!pack&&!v.barcode)return null; // V28.49: stripes alone can still name a saved box
   return {code:code,description:desc,packSize:pack,packText:v.packText,reader:'vision',upc:(v.barcode&&v.barcode!==code)?v.barcode:'',codeWarn:(codeLooksRisky(code)||v.unsure.indexOf('code')>=0),nameWarn:(v.unsure.indexOf('description')>=0||v.unsure.indexOf('name')>=0)};
 }
 // V28.25: the photo behind the current label read, kept so the
@@ -1381,11 +1381,141 @@ function sendBlPhotoToMary() {
     }, tagUser);
   }).catch(fail);
 }
-async function readBoxLabel(event){  const file=event.target.files&&event.target.files[0];  if(!file)return;  const status=document.getElementById('boxLabelStatus');  const box=document.getElementById('boxLabelResult');  box.innerHTML='';  clearBlHelp(); stashBlHelpPhoto(file,'');  let capNote=false;  status.textContent='Reading your label with the new reader…';  try{   let vi=await visionLabelInfo(file);   if(vi&&(!vi.code||!vi.description)){ try{ status.textContent='That read looks thin - trying the photo turned around...'; const rf2=await rotateImage180(file); const vi2=await visionLabelInfo(rf2); if(vi2)vi=mergeVisionLabel(vi,vi2); }catch(e2){} }   if(vi){ const qc=await qrCodeFromPhoto(file); if(qc&&qc!==vi.code){vi.code=qc; vi.codeWarn=false; vi.qrUsed=true;} renderBoxLabelResult(vi); status.textContent='Label read with the new reader — check the fields, fix anything wrong, then save.'; if(!vi.description&&vi.code)status.textContent='The new reader got the item code but could not read the name - type the name in, then save.'; if(vi.qrUsed)status.textContent+=' The label QR code gave the item number.'; stashBlHelpPhoto(file,((vi.code||'')+' '+(vi.description||'')).trim(),blHelpReadFrom(vi,'vision')); renderBlHelpLink(); event.target.value=''; return; }  }catch(ve){ if(ve&&ve.cap)capNote=true; }  try{   const r=await ocrFile(file,1,1,status);   let info=extractBoxLabelInfo(r.text); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='That read looks incomplete - trying the photo turned around...'; const rf=await rotateImage180(file); const r2=await ocrFile(rf,1,1,status); const info2=extractBoxLabelInfo(r2.text); info=mergeLabelInfo(info,info2); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='Still thin - trying the photo sideways...'; const sf=await rotateImage90(file); const r3=await ocrFile(sf,1,1,status); info=mergeLabelInfo(info,extractBoxLabelInfo(r3.text));}}   const qc3=await qrCodeFromPhoto(file); if(qc3&&qc3!==info.code){info.code=qc3; info.codeWarn=false; info.qrUsed=true;} renderBoxLabelResult(info);   status.textContent=(info.code||info.description)?'Label read with the basic reader — check the fields, fix anything wrong, then save.':'Could not read the label clearly. Try a closer, straight-on photo with the label filling the picture.'; stashBlHelpPhoto(file,((info.code||'')+' '+(info.description||'')).trim(),blHelpReadFrom(info,'ocr')); if(info.code||info.description)renderBlHelpLink(); else renderBlHelpFallback();  if(!info.description&&info.code)status.textContent='I read the item code but could not read the name - type the name in, then save.'; if(info.qrUsed)status.textContent+=' The label QR code gave the item number.'; if(capNote&&(info.code||info.description))status.textContent+=' (The new reader has done its reads for today, so the basic reader read this one.)'; }catch(e){status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); if(!box.querySelector('[data-rec]')&&box.innerHTML.indexOf('Label details')<0)renderBlHelpFallback();}  event.target.value=''; } function renderBoxLabelResult(info){  const box=document.getElementById('boxLabelResult');  let blKnownUpc=String((info&&info.upc)||'');  if(!blKnownUpc&&info&&info.code){ try{ const km=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[]; if(km.length&&km[0].upc)blKnownUpc=String(km[0].upc); }catch(e){} }  let blKnownChem=false; if(info&&info.code){ try{ const kmc=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[]; if(kmc.length&&kmc[0].chemical)blKnownChem=true; }catch(e){} }  box.innerHTML='<div class="card" style="margin-top:10px"><b>Label details</b><p class="small">Check and fix anything the camera misread, then save.</p>'+boxLabelMatchNote(info)+'<label>Item code</label><input id="blCode" value="'+esc(info.code)+'" oninput="blCodeWarnCheck()">'+'<div id="blCodeWarn" class="small" style="display:'+((info.codeWarn||codeLooksRisky(info.code))?'block':'none')+';color:#8a6d00">⚠ Double-check this number against the label before you save. The item number sits beside ITEM CODE, ITEM NO or A# on the label — long numbers are usually the school account or the stripes barcode. You can still save: plenty of real item numbers are not 6 digits.</div>'  +'<label>Item name</label><input id="blName" value="'+esc(info.description)+'">'  +'<label>Barcode (the stripes number — optional)</label><input id="blUpc" inputmode="numeric" value="'+esc(blKnownUpc)+'" placeholder="The number printed under the stripes — saved with this item">'  +'<label>Pack size (items per case)</label><input id="blPack" type="number" min="0" step="1" value="'+(info.packSize||'')+'" placeholder="Example: 100">'  +'<label>Unit</label><select id="blUnit"><option>cases</option><option>crates</option><option>boxes</option><option>cans</option><option>bags</option><option>packs</option><option>each</option><option>pounds</option><option>gallons</option></select>'  +'<label>Quantity on hand</label><input id="blQty" type="number" min="0" step="0.01" value="1">'  +'<label>Category</label><select id="LocationCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>'
-  +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="blChemical"'+(blKnownChem?' checked':'')+'> 🧪 This is a chemical (cleaning chemicals and such) — Buddy flags it if it is ever scanned in the same area as food</label>'  +'<label>Location</label><select id="blLocation" onchange="boxLocationChanged(this)">'+locationOptionsHTML(localStorage.getItem('ibBlLocation')||'')+'</select>'  +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="primary" onclick="saveBoxLabelItem()">💾 Save to Inventory</button></div></div>'; } // READER-FIX note for saveBoxLabelItem below: when the review screen showed a
-// barcode and the user saved, a corrected barcode now replaces a stale one
-// (was: only accepted when the item had none, so fixes were silently dropped).
-function saveBoxLabelItem(){  const name=document.getElementById('blName').value.trim();  if(!name)return alert('Please enter an item name.');  const code=document.getElementById('blCode').value.trim();  const blUpcEl=document.getElementById('blUpc');  const blUpc=blUpcEl?blUpcEl.value.trim():'';  const addQty=Number(document.getElementById('blQty').value||0);  const blChemEl=document.getElementById('blChemical');  const blChem=!!(blChemEl&&blChemEl.checked);  const blLoc=document.getElementById('blLocation').value.trim();  localStorage.setItem('ibBlLocation',blLoc);  let match=null;  if(code){match=items.find(function(x){return x.barcode&&String(x.barcode).trim()===code;});}  if(!match){const nl=name.toLowerCase();  match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;});}  let matched=false;  let locClash='';  if(match){const savedLoc=match.location?String(match.location).trim():'';  if(savedLoc&&blLoc&&savedLoc.toLowerCase()!==blLoc.toLowerCase())locClash=savedLoc;  match.qty=Number(match.qty||0)+addQty;  if(!match.packSize)match.packSize=Number(document.getElementById('blPack').value||0);  if(!match.location&&blLoc)match.location=blLoc;  if(blUpc&&match.upc!==blUpc)match.upc=blUpc;  if(blChem&&!match.chemical)match.chemical=true;  matched=true;}else{items.push({id:Date.now(),name:name,cat:document.getElementById('LocationCategory').value,location:blLoc,unit:document.getElementById('blUnit').value,packSize:Number(document.getElementById('blPack').value||0),qty:addQty,min:0,orderQty:0,barcode:code,upc:blUpc,chemical:blChem,supplierId:''});}  persist();  document.getElementById('boxLabelResult').innerHTML='';  document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓ Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');  noteSessionScan(code); const fl=document.getElementById('fastLoad');  if(fl&&fl.checked){fastLoadNext();} } function show(id){
+async function readBoxLabel(event){  const file=event.target.files&&event.target.files[0];  if(!file)return;  const status=document.getElementById('boxLabelStatus');  const box=document.getElementById('boxLabelResult');  box.innerHTML='';  clearBlHelp(); stashBlHelpPhoto(file,'');  let capNote=false;  status.textContent='Reading your label with the new reader…';  try{   let vi=await visionLabelInfo(file);   if(vi&&(!vi.code||!vi.description)){ try{ status.textContent='That read looks thin - trying the photo turned around...'; const rf2=await rotateImage180(file); const vi2=await visionLabelInfo(rf2); if(vi2)vi=mergeVisionLabel(vi,vi2); }catch(e2){} }   if(vi){ const qc=await qrCodeFromPhoto(file); if(qc&&qc!==vi.code){vi.code=qc; vi.codeWarn=false; vi.qrUsed=true;} renderBoxLabelResult(vi); status.textContent='Label read with the new reader — check the fields, fix anything wrong, then save.'; if(!vi.description&&vi.code)status.textContent='The new reader got the item code but could not read the name - type the name in, then save.'; if(vi.qrUsed)status.textContent+=' The label QR code gave the item number.'; stashBlHelpPhoto(file,((vi.code||'')+' '+(vi.description||'')).trim(),blHelpReadFrom(vi,'vision')); renderBlHelpLink(); event.target.value=''; return; }  }catch(ve){ if(ve&&ve.cap)capNote=true; }  try{   const r=await ocrFile(file,1,1,status);   let info=extractBoxLabelInfo(r.text); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='That read looks incomplete - trying the photo turned around...'; const rf=await rotateImage180(file); const r2=await ocrFile(rf,1,1,status); const info2=extractBoxLabelInfo(r2.text); info=mergeLabelInfo(info,info2); if(!labelNameSane(info.description)||(!info.code&&!info.packSize)){status.textContent='Still thin - trying the photo sideways...'; const sf=await rotateImage90(file); const r3=await ocrFile(sf,1,1,status); info=mergeLabelInfo(info,extractBoxLabelInfo(r3.text));}}   const qc3=await qrCodeFromPhoto(file); if(qc3&&qc3!==info.code){info.code=qc3; info.codeWarn=false; info.qrUsed=true;} renderBoxLabelResult(info);   status.textContent=(info.code||info.description)?'Label read with the basic reader — check the fields, fix anything wrong, then save.':'Could not read the label clearly. Try a closer, straight-on photo with the label filling the picture.'; stashBlHelpPhoto(file,((info.code||'')+' '+(info.description||'')).trim(),blHelpReadFrom(info,'ocr')); if(info.code||info.description)renderBlHelpLink(); else renderBlHelpFallback();  if(!info.description&&info.code)status.textContent='I read the item code but could not read the name - type the name in, then save.'; if(info.qrUsed)status.textContent+=' The label QR code gave the item number.'; if(capNote&&(info.code||info.description))status.textContent+=' (The new reader has done its reads for today, so the basic reader read this one.)'; }catch(e){status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); if(!box.querySelector('[data-rec]')&&box.innerHTML.indexOf('Label details')<0)renderBlHelpFallback();}  event.target.value=''; } // V28.49 (Mary, Dec 17): Buddy learns the stripes. A label photo could
+// read a saved item's code AND its fresh stripes number, but nothing was
+// remembered unless she saved the form -- and saving adds the quantity
+// (1, by default), so learning the barcode meant faking a count. The
+// stripes the photo read were never saved, which is why Scan Barcode to
+// Use still said "no item" for that very box, and a live scan of the
+// unknown stripes duplicated them into the item-code box. Now:
+//  - saved stripes resolve to their item BEFORE this form is drawn;
+//  - one explicit tap remembers stripes only, count untouched. Explicit,
+//    not automatic on render: a photo reader can misread a digit (the
+//    vision guard above remembers a real case), and a wrong number filed
+//    silently is worse than one tap. Bulk / End of Month already save
+//    only on her explicit tap, so they learn there.
+// The shared rules (learnableStripes / learnStripesForItems /
+// resolveLabelStripes) live with the v28.47 matcher below.
+function renderBoxLabelResult(info){
+ info=info||{};
+ if(typeof resolveLabelStripes==='function')info=resolveLabelStripes(info);
+ const box=document.getElementById('boxLabelResult');
+ let blKnownUpc=String(info.upc||'');
+ let blKnownChem=false;
+ if(info.code){
+  try{
+   const km=(typeof itemsWithCode==='function')?itemsWithCode(info.code):[];
+   if(!blKnownUpc){ const withUpc=km.find(function(x){return x.upc;}); if(withUpc)blKnownUpc=String(withUpc.upc); }
+   blKnownChem=km.some(function(x){return x.chemical;});
+  }catch(e){}
+ }
+ let blNote='';
+ if(info._stripesConflict)blNote='<div class="matchnote">🔴 <b>Careful — the item code and the stripes belong to different items.</b> Those stripes are saved on '+esc(info._stripesConflict.name)+(info._stripesConflict.code?(' (item '+esc(info._stripesConflict.code)+')'):'')+'. Fix the item code or the stripes number first — Buddy will not save or learn anything until they agree.</div>';
+ else if(info._stripesResolved&&!info.code)blNote='<div class="matchnote">✓ <b>Already in your list</b> — Buddy knows this box by its stripes, even with no item code.</div>';
+ const blCanLearn=(typeof learnableStripes==='function')?learnableStripes(blKnownUpc):'';
+ box.innerHTML='<div class="card" style="margin-top:10px"><b>Label details</b><p class="small">Check and fix anything the camera misread, then save.</p>'+boxLabelMatchNote(info)+blNote
+  +'<label>Item code</label><input id="blCode" value="'+esc(info.code)+'" oninput="blCodeWarnCheck()">'
+  +'<div id="blCodeWarn" class="small" style="display:'+((info.codeWarn||codeLooksRisky(info.code))?'block':'none')+';color:#8a6d00">⚠ Double-check this number against the label before you save. The item number sits beside ITEM CODE, ITEM NO or A# on the label — long numbers are usually the school account or the stripes barcode. You can still save: plenty of real item numbers are not 6 digits.</div>'
+  +'<label>Item name</label><input id="blName" value="'+esc(info.description)+'">'
+  +'<label>Barcode (the stripes number — optional)</label><input id="blUpc" inputmode="numeric" value="'+esc(blKnownUpc)+'" placeholder="The number printed under the stripes — saved with this item">'
+  +'<label>Pack size (items per case)</label><input id="blPack" type="number" min="0" step="1" value="'+(info.packSize||'')+'" placeholder="Example: 100">'
+  +'<label>Unit</label><select id="blUnit"><option>cases</option><option>crates</option><option>boxes</option><option>cans</option><option>bags</option><option>packs</option><option>each</option><option>pounds</option><option>gallons</option></select>'
+  +'<label>Quantity on hand</label><input id="blQty" type="number" min="0" step="0.01" value="1">'
+  +'<label>Category</label><select id="LocationCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>'
+  +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="blChemical"'+(blKnownChem?' checked':'')+'> 🧪 This is a chemical (cleaning chemicals and such) — Buddy flags it if it is ever scanned in the same area as food</label>'
+  +'<label>Location</label><select id="blLocation" onchange="boxLocationChanged(this)">'+locationOptionsHTML(localStorage.getItem('ibBlLocation')||'')+'</select>'
+  +'<div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="primary" onclick="saveBoxLabelItem()">💾 Save to Inventory</button>'
+  +(blCanLearn?' <button type="button" class="secondary" onclick="rememberBoxLabelStripesOnly()">🔖 Remember stripes only — don\'t change count</button>':'')
+  +'</div>'
+  +(blCanLearn?'<p class="small" style="margin-top:6px">Already have this item and only want Buddy to know its stripes? Check the stripes number against the label, then tap <b>Remember stripes only</b> — the count does not change.</p>':'')
+  +'</div>';
+}
+// One tap, current fields (edits included), stripes only: no quantity, no
+// pack, no location, no chemical marker is touched. Identity must be exact
+// -- the item code if one is typed, else an exact name that points at one
+// item -- and the shared helper refuses stripes that belong to a different
+// saved item, or a different stripes number than the one already saved.
+function rememberBoxLabelStripesOnly(){
+ const val=function(id){ const el=document.getElementById(id); return el?String(el.value||'').trim():''; };
+ const code=val('blCode'), stripes=val('blUpc'), name=val('blName');
+ if(typeof learnStripesForItems!=='function')return alert('Buddy could not load the barcode matcher — nothing was changed.');
+ let targets=[];
+ if(code)targets=items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;});
+ else if(name){
+  targets=items.filter(function(x){return reviewCleanName(x.name).trim().toLowerCase()===name.toLowerCase();});
+  const codes=[]; targets.forEach(function(x){ const c=String(x.barcode||'').trim(); if(c&&codes.indexOf(c)<0)codes.push(c); });
+  if(codes.length>1)return alert('That name is on more than one item number, so Buddy cannot tell which one these stripes belong to. Type the item number in, then tap Remember stripes only again. Nothing was changed.');
+ }
+ if(!targets.length)return alert(code?('No saved item has item code '+code+' yet, so there is nothing to remember these stripes on. Check the number — or use Save to Inventory to add the item. Nothing was changed.'):'Type the item number in first, so Buddy knows which saved item these stripes belong to. Nothing was changed.');
+ const r=learnStripesForItems(targets,stripes,true);
+ const who=reviewCleanName(targets[0].name||'that item');
+ if(r.reason==='invalid')return alert('That does not look like a stripes barcode number (8 to 14 digits), so Buddy did not remember it. Nothing was changed.');
+ if(r.reason==='conflict')return alert('Careful — those stripes already belong to '+reviewCleanName((r.owners[0]&&r.owners[0].name)||'a different item')+((r.owners[0]&&r.owners[0].barcode)?(' (item '+String(r.owners[0].barcode).trim()+')'):'')+', not '+who+'. Buddy did not change anything. Fix the item code or the stripes number, then try again.');
+ if(r.reason==='different')return alert(who+' already has a different stripes number saved ('+r.different+'). Buddy will not quietly swap it — nothing was changed. If the saved one is really wrong, fix it on the item itself, or save this form and say yes when Buddy asks.');
+ document.getElementById('boxLabelResult').innerHTML='';
+ const still=(targets.length===1)?(' (still '+Number(targets[0].qty||0)+')'):'';
+ document.getElementById('boxLabelStatus').textContent=r.changed.length
+  ?('Remembered the stripes for '+who+' ✓ The count did not change'+still+'. Scan those stripes anywhere now and Buddy will know the box.')
+  :('Buddy already knows those stripes for '+who+' ✓ The count did not change'+still+'.');
+}
+// READER-FIX note, kept and made explicit in v28.49: a corrected barcode
+// can still replace a stale one on Save, but Buddy ASKS first instead of
+// swapping it silently. Stripes that belong to a different saved item stop
+// the save cold, before any quantity moves.
+function saveBoxLabelItem(){
+ let name=document.getElementById('blName').value.trim();
+ const code=document.getElementById('blCode').value.trim();
+ const blUpcEl=document.getElementById('blUpc');
+ const blUpc=blUpcEl?blUpcEl.value.trim():'';
+ const addQty=Number(document.getElementById('blQty').value||0);
+ const blChemEl=document.getElementById('blChemical');
+ const blChem=!!(blChemEl&&blChemEl.checked);
+ const blLoc=document.getElementById('blLocation').value.trim();
+ const exactRows=code?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
+ const stripeRows=(blUpc&&typeof stripesSavedMatches==='function')?stripesSavedMatches(blUpc):[];
+ if(code&&stripeRows.length&&!stripeRows.some(function(x){return exactRows.indexOf(x)>=0;})){
+  return alert('Careful — those stripes already belong to '+reviewCleanName(stripeRows[0].name||'a different item')+(stripeRows[0].barcode?(' (item '+String(stripeRows[0].barcode).trim()+')'):'')+', but the item code here is '+code+'. Buddy did not save or change anything. Fix the item code or the stripes number, then try again.');
+ }
+ // Exact code first, then the saved stripes (a blank code can never start
+ // a duplicate of a box Buddy already knows), then the old exact name.
+ let match=exactRows[0]||stripeRows[0]||null;
+ if(!match&&name){ const nl=name.toLowerCase(); match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;})||null; }
+ if(!name&&match)name=reviewCleanName(match.name||'');
+ if(!name)return alert('Please enter an item name.');
+ let targets=[], replaceStripes='';
+ if(match&&blUpc&&typeof learnableStripes==='function'&&learnableStripes(blUpc)){
+  targets=exactRows.length?exactRows:(match.barcode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===String(match.barcode).trim();}):[match]);
+  const check=stripesLearnCheck(targets,blUpc);
+  if(check.reason==='conflict')return alert('Careful — those stripes already belong to a different saved item. Buddy did not save or change anything. Fix the item code or the stripes number, then try again.');
+  if(check.reason==='different'){
+   if(!confirm(reviewCleanName(match.name||name)+' already has a different stripes number saved ('+check.different+'). Replace it with '+check.stripes+'?\n\nOK = Yes, replace it and save.\nCancel = Stop — nothing changes.'))return;
+   replaceStripes=check.stripes;
+  }
+ }
+ localStorage.setItem('ibBlLocation',blLoc);
+ let matched=false, locClash='', learned=false;
+ if(match){
+  const savedLoc=match.location?String(match.location).trim():'';
+  if(savedLoc&&blLoc&&savedLoc.toLowerCase()!==blLoc.toLowerCase())locClash=savedLoc;
+  match.qty=Number(match.qty||0)+addQty;
+  if(!match.packSize)match.packSize=Number(document.getElementById('blPack').value||0);
+  if(!match.location&&blLoc)match.location=blLoc;
+  if(replaceStripes){ targets.forEach(function(x){x.upc=replaceStripes;}); learned=true; }
+  else if(targets.length)learned=learnStripesForItems(targets,blUpc,false).changed.length>0;
+  else if(blUpc&&!match.upc)match.upc=blUpc; // short/odd barcode-slot value: old backfill, never an overwrite
+  if(blChem&&!match.chemical)match.chemical=true;
+  matched=true;
+ }else{
+  items.push({id:Date.now(),name:name,cat:document.getElementById('LocationCategory').value,location:blLoc,unit:document.getElementById('blUnit').value,packSize:Number(document.getElementById('blPack').value||0),qty:addQty,min:0,orderQty:0,barcode:code,upc:blUpc,chemical:blChem,supplierId:''});
+ }
+ persist();
+ document.getElementById('boxLabelResult').innerHTML='';
+ document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓'+(learned?' Stripes remembered too.':'')+' Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');
+ noteSessionScan(code||(match?String(match.barcode||'').trim():''));
+ const fl=document.getElementById('fastLoad');
+ if(fl&&fl.checked){fastLoadNext();}
+}
+function show(id){
   const savedScroll = window.scrollY;
  if(id!=='add') stopScanner();
  ['add','inventory','low','order','monthly','quick','history','suppliers','receive','boxlabel','eom'].forEach(x=>{
@@ -2526,7 +2656,7 @@ function buddyPeekAllows(id){return !buddyPeekMode||BUDDY_PEEK_SCREENS.indexOf(i
 function applyBuddyPeekMode(on){buddyPeekMode=!!on;document.body.classList.toggle('peek-mode',buddyPeekMode);const b=document.getElementById('peekBanner');if(b)b.classList.toggle('hidden',!buddyPeekMode);}
 const showBeforePeekLimit=show;
 show=function(id){return showBeforePeekLimit(buddyPeekAllows(id)?id:'inventory');};
-['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','saveBoxLabelItem','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
+['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
 const cloudSignOutBeforePeekLimit=cloudSignOut;
 cloudSignOut=async function(){const r=await cloudSignOutBeforePeekLimit();applyBuddyPeekMode(false);return r;};
 /* peek-gate-end */
@@ -3008,7 +3138,7 @@ async function ibReadQueuedPhoto(job){
   if(scanSession!==job.session)return;
   const left=ibPhotoQueue.filter(function(j){return j.session===job.session;}).length;
   const more=left?(' Still reading '+left+' more photo'+(left===1?'':'s')+' in order...'):'';
-  if(info&&(info.code||info.description)){
+  if(info&&(info.code||info.description||info.upc)){
     if(job.mode==='bulk')info.scanLocation=job.location;
     scanSessionAdd(info);
     if(job.mode==='bulk')noteSessionScan(info.code);
@@ -3196,9 +3326,109 @@ function deriveBarcodeScan(raw){
     const sm=stripesMatch(s,pool);
     if(sm.items.length)return {code:String(sm.items[0].barcode||'').trim(),item:sm.items[0],items:sm.items,upc:sm.upc};
     for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(/^\d{5,7}$/.test(b)&&digits.indexOf(b)>=0)return {code:b,item:pool[i],upc:stripesRawUpc(s)}; } // old fallback, short item codes only, always after stripes
+    // V28.49: unknown stripes are stripes, not an item code. The old return
+    // put the same long number in BOTH boxes, so the blank form asked her to
+    // save a barcode as an item number. A long (8+) barcode-shaped scan now
+    // lands with the item code BLANK and the stripes kept; the door asks for
+    // the item number and name. Anything already saved -- a real long item
+    // code included -- matched above and never reaches here, and a QR
+    // decimal (item.route) or a short code keeps its old shape exactly.
+    if(stripesCodeShape(s)&&!/\b\d{6,7}\.\d{3,}\b/.test(s))return {code:'',item:null,upc:stripesRawUpc(s)};
     return {code:digits,item:null,upc:stripesRawUpc(s)};
   }
   return {code:s,item:null,upc:''};
+}
+// ── V28.49: learning the stripes, one set of rules for every door ──
+// Valid stripes only (8-14 digits; a GS1 case string gives up its AI(01)
+// GTIN, a QR decimal is not stripes). The item must be exact -- identity is
+// the caller's job, never a substring guess here. Stripes already saved on
+// a DIFFERENT item, or a different stripes number already on this one, are
+// refused whole: nothing is overwritten silently and no row is half-taught.
+// The same code in two spots is the same box in two places, so every exact
+// row of that code learns together -- counts are never touched by learning,
+// which is what makes that safe even inside a one-location count.
+function learnableStripes(raw){
+  const s=String(raw||'').trim();
+  if(!s||/\b\d{6,7}\.\d{3,}\b/.test(s)||!stripesCodeShape(s))return '';
+  const d=stripesRawUpc(s);
+  return (d.length>=8&&d.length<=14)?d:'';
+}
+function stripesLearnCheck(targets,raw){
+  targets=(targets||[]).filter(Boolean);
+  const stripes=learnableStripes(raw);
+  const out={stripes:stripes,targets:targets,owners:[],missing:[],different:'',reason:''};
+  if(!stripes){ out.reason='invalid'; return out; }
+  if(!targets.length){ out.reason='no-item'; return out; }
+  out.owners=stripesSavedMatches(stripes);
+  if(out.owners.some(function(x){return targets.indexOf(x)<0;})){ out.reason='conflict'; return out; }
+  const canon=stripesCanon(stripes);
+  targets.forEach(function(x){
+    const u=String(x.upc||'').trim();
+    if(u&&stripesCanon(u)!==canon&&!out.different)out.different=u; // a short value in the slot counts too -- never quietly replaced
+    savedStripesDigits(x).forEach(function(d){ if(stripesCanon(d)!==canon&&!out.different)out.different=d; });
+  });
+  if(out.different){ out.reason='different'; return out; }
+  out.missing=targets.filter(function(x){ return !savedStripesDigits(x).some(function(d){return stripesCanon(d)===canon;}); });
+  out.reason=out.missing.length?'ready':'known';
+  return out;
+}
+function learnStripesForItems(targets,raw,persistNow){
+  // persistNow=false is for a caller already saving (Bulk file, End of
+  // Month apply, label Save) -- one persist for the whole save, not one per
+  // row. On its own, learning persists only when something really changed.
+  const r=stripesLearnCheck(targets,raw); r.changed=[];
+  if(r.reason!=='ready')return r;
+  r.missing.forEach(function(x){ x.upc=r.stripes; r.changed.push(x); });
+  if(r.changed.length&&persistNow!==false&&typeof persist==='function')persist();
+  return r;
+}
+function learnStripesForCode(code,raw,persistNow){
+  const c=String(code||'').trim(); if(!c)return {stripes:learnableStripes(raw),targets:[],owners:[],missing:[],different:'',reason:'no-item',changed:[]};
+  return learnStripesForItems((items||[]).filter(function(x){return x.barcode&&String(x.barcode).trim()===c;}),raw,persistNow);
+}
+function safeNewStripes(raw,base){
+  // Stripes a brand-new row may carry: never another saved item's, and never
+  // a second, different number for a code that already has one.
+  const s=String(raw||'').trim(); if(!s)return '';
+  const owners=stripesSavedMatches(s);
+  if(owners.length&&!(base&&owners.indexOf(base)>=0))return '';
+  if(base&&learnableStripes(s)){
+    const targets=base.barcode?(items||[]).filter(function(x){return x.barcode&&String(x.barcode).trim()===String(base.barcode).trim();}):[base];
+    const c=stripesLearnCheck(targets,s);
+    if(c.reason==='conflict'||c.reason==='different')return '';
+  }
+  return s;
+}
+function resolveLabelStripes(info){
+  // The single label form, before it is drawn (photo, live box scan, Fast
+  // Add): saved stripes -- in the stripes field, or a long number read as
+  // the code, or a code the reader got wrong -- resolve to the saved item's
+  // real code, name and (when the read has none) pack, the same way
+  // scanSessionAdd already did for Bulk / End of Month. A DIFFERENT exact
+  // saved code is never overridden: the form flags the clash instead.
+  // Unknown stripes duplicated into the code box leave the code blank.
+  info=info||{};
+  delete info._stripesConflict; delete info._stripesResolved;
+  let code=String(info.code||'').trim(), upc=String(info.upc||'').trim();
+  const exact=code?(items||[]).filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
+  let hit=upc?stripesMatch(upc):{items:[],upc:''};
+  if(!hit.items.length&&code&&(stripesCodeShape(code)||!exact.length))hit=stripesMatch(code);
+  if(hit.items.length){
+    if(exact.length&&!hit.items.some(function(x){return exact.indexOf(x)>=0;})){
+      info._stripesConflict={name:(typeof reviewCleanName==='function'?reviewCleanName(hit.items[0].name||''):String(hit.items[0].name||'')),code:String(hit.items[0].barcode||'').trim()};
+      info.codeWarn=true;
+    }else{
+      const r=hit.items[0];
+      code=String(r.barcode||'').trim(); upc=hit.upc||upc;
+      if(r.name)info.description=(typeof reviewCleanName==='function'?reviewCleanName(r.name):String(r.name));
+      if(!info.packSize)info.packSize=Number(r.packSize||0);
+      info.codeWarn=false; info.nameWarn=false; info._stripesResolved=true;
+    }
+  }else if(code&&upc&&!exact.length&&learnableStripes(code)&&learnableStripes(upc)&&stripesCanon(code)===stripesCanon(upc)){
+    code=''; info.codeWarn=false;
+  }
+  info.code=code; info.upc=upc;
+  return info;
 }
 function chemMatchItem(code,name,upc){
   const c=String(code||'').trim();
@@ -3370,7 +3600,7 @@ function scanEntriesHTML(){
     const bFlags=(s.mode==='bulk')?bulkEntryFlags(e):[];
     return '<div class="scanrow"'+(bFlags.length?' style="background:#f8d7da;border:2px solid #b02a37;border-radius:12px;padding:8px"':'')+'><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
       +'<input style="flex:1;min-width:110px" value="'+esc(e.name)+'" placeholder="Item name" onchange="scanEntryEdit('+i+',\'name\',this.value)" aria-label="Item name">'
-      +'<span class="small">'+(e.packText?esc(e.packText):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
+      +'<span class="small">'+(e.packText?esc(e.packText):'')+(e.upc?(' stripes '+esc(e.upc)):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
       +(e.report?'<select style="flex:0 0 118px" onchange="scanEntryLoc('+i+',this)" aria-label="Location for this item">'+reportLocOptionsHTML(e.location)+'</select>':'')
       +(e.price!==undefined?'<span class="small" style="flex:0 0 auto">$</span><input type="number" min="0" step="0.01" inputmode="decimal" style="flex:0 0 64px" value="'+(e.price==null?'':e.price)+'" onchange="scanEntryPrice('+i+',this.value)" aria-label="Price for this item">':'')
       +(e.dup?'<b style="color:#b00020"> \u26a0 in the file twice \u2014 first one kept</b>':'')
@@ -3498,17 +3728,22 @@ function finishBulkScan(){
     }else match=saved.find(function(x){ const xl=String(x.location||'').trim(); return !eloc||!xl||xl.toLowerCase()===String(eloc).trim().toLowerCase(); })||null;
     const twoSpots=flags.some(function(f){return f.kind==='TWO SPOTS';});
     if(match&&!(twoSpots&&eloc&&String(match.location||'').trim()&&String(match.location).trim().toLowerCase()!==String(eloc).trim().toLowerCase())){
-      match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc&&!match.upc&&!bulkStripesConflict(e))match.upc=e.upc; if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
+      match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc)learnStripesForItems(match.barcode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===String(match.barcode).trim();}):[match],e.upc,false); // V28.49: shared rules -- all spots of the code, conflicts/different refused if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
       // A row already in the list can still need a look (it is in two
       // spots in this run). Mark it red too, unless it already is.
       if(flags.length&&!e.report&&!reviewMarkerOf(match)){ match.name=reviewMarkedName(flags[0].kind,e.scanOrder,reviewCleanName(match.name)); red++; }
     }else{
       const base=saved[0]||null;
+      // V28.49: a box filed into a new spot teaches its old spots too, and
+      // the new row never carries another item's stripes (or a second,
+      // different number for this code). Report rows ride the same rules.
+      const freshUpc=safeNewStripes(e.upc,base);
+      if(base&&freshUpc)learnStripesForItems(base.barcode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===String(base.barcode).trim();}):[base],freshUpc,false);
       const plainName=String(e.name||'').trim()||(base?reviewCleanName(base.name):'');
       const first=flags[0];
       const name=first?reviewMarkedName(first.kind,e.scanOrder,plainName):plainName;
       if(first)red++;
-      items.push({id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+idx*1000+added),name:name||reviewMarkedName('CHECK NAME',e.scanOrder,''),cat:(base&&twoSpots)?(base.cat||ecat):ecat,location:eloc,unit:(base&&twoSpots)?(base.unit||eunit):eunit,packSize:Number(e.packSize||(base?base.packSize:0)||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:e.upc||(base?base.upc||'':''),price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:(base&&twoSpots&&base.price!==undefined?base.price:null),chemical:!!(e.chemical||(base&&base.chemical)),supplierId:''}); added++;
+      items.push({id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+idx*1000+added),name:name||reviewMarkedName('CHECK NAME',e.scanOrder,''),cat:(base&&twoSpots)?(base.cat||ecat):ecat,location:eloc,unit:(base&&twoSpots)?(base.unit||eunit):eunit,packSize:Number(e.packSize||(base?base.packSize:0)||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:freshUpc||(base?base.upc||'':''),price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:(base&&twoSpots&&base.price!==undefined?base.price:null),chemical:!!(e.chemical||(base&&base.chemical)),supplierId:''}); added++;
     }
   });
   persist();
@@ -3552,8 +3787,11 @@ function finishEom(){
   if(!s.entries.length)return alert('Scan at least one case first — or tap Cancel Count.');
   const loc=s.location||'';
   const original=eomSnapshot(s);
-  const counted=Object.create(null); const order=[];
-  s.entries.forEach(function(e){ const c=String(e.code||'').trim(); if(c){ if(!(c in counted)){ order.push(c); counted[c]=0; } counted[c]+=Number(e.count||0); } });
+  const counted=Object.create(null); const order=[]; const countedUpc=Object.create(null);
+  // V28.49: the stripes ride the report too (they used to be dropped here,
+  // so a whole count taught Buddy nothing). Two different stripes numbers
+  // claimed for one code teach nothing -- no silent pick.
+  s.entries.forEach(function(e){ const c=String(e.code||'').trim(); if(c){ if(!(c in counted)){ order.push(c); counted[c]=0; } counted[c]+=Number(e.count||0); const u=learnableStripes(e.upc||''); if(u){ if(!(c in countedUpc))countedUpc[c]=u; else if(countedUpc[c]&&stripesCanon(countedUpc[c])!==stripesCanon(u))countedUpc[c]=''; } } });
   const rows=[]; const seen=Object.create(null);
   const codeRows=Object.create(null); original.forEach(function(it){ if(it.code)codeRows[it.code]=(codeRows[it.code]||0)+1; });
   original.forEach(function(it){
@@ -3565,9 +3803,9 @@ function finishEom(){
     const split=!!(c&&codeRows[c]>1);
     const wasScanned=!!(c&&(c in counted));
     const state=split?'split':(wasScanned?'scanned':(it.qty>0?'red':'zero'));
-    rows.push({id:it.id,name:it.name,code:c,loc:it.loc,unit:it.unit,buddy:it.qty,counted:state==='scanned'?counted[c]:null,price:it.price,extra:false,split:split,splitTotal:split?(counted[c]||0):0,state:state});
+    rows.push({id:it.id,name:it.name,code:c,loc:it.loc,unit:it.unit,buddy:it.qty,counted:state==='scanned'?counted[c]:null,price:it.price,extra:false,split:split,splitTotal:split?(counted[c]||0):0,state:state,upc:(c&&countedUpc[c])||''});
   });
-  order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return String(x.code||'').trim()===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],price:null,extra:true,split:false,splitTotal:0,state:'scanned',packSize:e?e.packSize:0}); } });
+  order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return String(x.code||'').trim()===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],price:null,extra:true,split:false,splitTotal:0,state:'scanned',packSize:e?e.packSize:0,upc:countedUpc[code]||''}); } });
   s.report=rows;
   s.eomReportKey=eomEntriesKey(s);
   s.eomPhase='compare';
@@ -3594,7 +3832,7 @@ function finishEom(){
   document.getElementById('eomReport').innerHTML=h;
 }
 function eomEntriesKey(s){
-  return JSON.stringify((s&&s.entries||[]).map(function(e){return [String(e.code||'').trim(),String(e.name||''),Number(e.count||0),Number(e.packSize||0)];}));
+  return JSON.stringify((s&&s.entries||[]).map(function(e){return [String(e.code||'').trim(),String(e.name||''),Number(e.count||0),Number(e.packSize||0),String(e.upc||'')];}));
 }
 function eomStabilizeIds(){
   // Cloud/team sync rewrites any non-UUID item id the first time it runs.
@@ -3652,16 +3890,20 @@ function applyEomCounts(){
   if(!confirm('Save the scanned end-of-month counts first? Things you did not scan are NOT set to 0 — they come up red right after for a second check, and only go to 0 if you say yes.'))return;
   if(!s.eomSavedNew)s.eomSavedNew=Object.create(null);
   s.report.forEach(function(r){
-    if(r.state!=='scanned')return; // red / already 0 / two spots: the save never touches them
-    if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it)it.qty=r.counted; }
+    // V28.49: two spots stay count-untouched, exactly as before -- but the
+    // stripes that were really scanned are the same box in both places, so
+    // both rows learn them. Learning never moves a count.
+    if(r.state==='split'){ if(r.upc)learnStripesForCode(r.code,r.upc,false); return; }
+    if(r.state!=='scanned')return; // red / already 0: the save never touches them
+    if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it){ it.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); } }
     else if(r.extra){
       // A new item saved on an earlier pass of this same count gets its
       // count replaced, never added a second time.
       const knownId=s.eomSavedNew[r.code];
       const known=knownId?items.find(function(x){return String(x.id)===String(knownId);}):null;
-      if(known){ known.qty=r.counted; }
+      if(known){ known.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); }
       else {
-        const fresh={id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+Math.floor(Math.random()*100000)),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,supplierId:''};
+        const fresh={id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+Math.floor(Math.random()*100000)),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,upc:safeNewStripes(r.upc,null),supplierId:''};
         items.push(fresh); s.eomSavedNew[r.code]=fresh.id;
       }
     }
@@ -3787,7 +4029,9 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     var addedEntry=scanSessionAdd(info);
     noteSessionScan(info.code);
     var st=document.getElementById(sessStatusId);
-    if(st) st.textContent='Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'');
+    if(st) st.textContent=(!d.item&&!d.code&&d.upc)
+      ? 'Stripes read \u2713 — Buddy does not know this box yet, so that row is red with the item code blank. Type its item number and name into the row, or point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'')
+      : 'Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'');
     renderScanSession();
     try{ if(navigator.vibrate&&!(addedEntry&&scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)) navigator.vibrate(50); }catch(e){}
   }
@@ -3867,7 +4111,9 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       var st=document.getElementById('boxLabelStatus');
       if(st) st.textContent=d.item
         ? 'Barcode read — this is '+info.description+', already in your list. Check the quantity, then save.'
-        : 'Barcode read — new item, so type its name in, then save. (Take Photo can read the name off the label instead.)';
+        : (!d.code&&d.upc)
+          ? 'Stripes read — Buddy does not know this box yet. If it is already in your list, type its item number and tap Remember stripes only. If it is brand new, type the item number and name once, then save.'
+          : 'Barcode read — new item, so type its name in, then save. (Take Photo can read the name off the label instead.)';
       var res=document.getElementById('boxLabelResult');
       if(res&&res.scrollIntoView) res.scrollIntoView({block:'start'});
       return;
@@ -3908,7 +4154,9 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     var st=document.getElementById('boxLabelStatus');
     if(st) st.textContent=d.item
       ? 'Scanned — that is '+String(d.item.name||'')+', already in your list. Check the quantity, tap Save, and the scanner reopens for the next case.'
-      : 'Scanned — brand new item, so type its name once and tap Save. From then on, Buddy knows this case by its barcode.';
+      : (!d.code&&d.upc)
+        ? 'Stripes read — Buddy does not know this box yet. If it is already in your list, type its item number and tap Remember stripes only. If it is brand new, type the item number and name once, then Save.'
+        : 'Scanned — brand new item, so type its name once and tap Save. From then on, Buddy knows this case by its barcode.';
     var res=document.getElementById('boxLabelResult');
     if(res&&res.scrollIntoView) res.scrollIntoView({block:'start'});
     try{ if(navigator.vibrate) navigator.vibrate(50); }catch(e){}
@@ -3950,7 +4198,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       if(status) status.textContent='Reading photo '+(i+1)+' of '+list.length+'...';
       try{
         info=await fastScanPhoto(list[i],status);
-        if(info&&(info.code||info.description)){ info.deferLocation=true; scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
+        if(info&&(info.code||info.description||info.upc)){ info.deferLocation=true; scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
         else missed++;
       }catch(e){ missed++; }
       renderScanSession();

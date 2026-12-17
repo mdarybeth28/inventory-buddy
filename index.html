@@ -428,7 +428,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.47</div>
+<div class="card small no-print">Version 28.48</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -797,6 +797,19 @@ async function qrCodeFromPhoto(file){
  }catch(e){}
  return '';
 }
+// V28.48: Scan Barcode to Use finally reads barcodes the same way Bulk
+// Scan, End of Month, Box Label and Fast Add already do. V28.47 taught
+// those doors the saved stripes, but this lookup — Scan Barcode to Use,
+// Type Barcode to Use, and Capture Barcode Photo in use mode — still
+// only tried a QR item code and an EXACT match in either slot, so the
+// same box in its EAN/GTIN spelling, a GS1 case string, a long string
+// holding the saved stripes, or stripes holding a saved item code hit
+// "Add this barcode to the item first." QR and exact still win first
+// (an exact item code beats any stripes or substring); only then does
+// the shared v28.47 matcher get its turn, with its own order inside:
+// exact code, saved stripes either slot, old 5-7 digit item-code
+// substring fallback last. The stripes match itself never accepts one
+// digit different — that is the did-you-mean offer below, a tap decides.
 function findItemByNumber(code){
  const c0=String(code||'').trim();
  if(!c0)return null;
@@ -807,6 +820,10 @@ function findItemByNumber(code){
   const c=tries[t];
   const hit=items.find(function(i){return String(i.barcode||'').trim()===c;})||items.find(function(i){return String(i.upc||'').trim()===c;});
   if(hit)return hit;
+ }
+ if(typeof deriveBarcodeScan==='function'){
+  const d=deriveBarcodeScan(c0);
+  if(d&&d.item)return d.item;
  }
  return null;
 }
@@ -824,21 +841,46 @@ function findItemByNumber(code){
 // barcode 040653348202, and one live scan read it as 040663348202, one
 // digit off, and hit the dead-end "add this barcode first" message even
 // though the box was already in her list. On an exact miss, look for a
-// saved stripes barcode (the upc lookup key — never the item number) of
-// the same length with exactly ONE digit different. A near match is only
+// saved stripes barcode with exactly ONE digit different. V28.48: long
+// stripes in EITHER slot count (an old unknown scan may have filed them
+// as the item code; a short item number never qualifies), 12-14 digit
+// UPC/EAN/GTIN spellings are compared in their shared 14-digit form,
+// and a GS1 case string is compared by its AI(01) GTIN too. Other
+// lengths must still be the same length, and no sliding window goes
+// hunting through a long string — that would offer boxes nobody
+// scanned. A near match is only
 // ever OFFERED, named by item name + item number; a tap decides, nothing
 // is substituted silently, quantities and counts are never touched, and
 // with no near match the old message stands word for word.
 function nearBarcodeMatches(code){
  const c=String(code||'').trim();
- if(!/^\d{8,}$/.test(c))return [];
  const out=[];
- items.forEach(function(i){
-  const u=String(i.upc||'').trim();
-  if(!u||u===c||u.length!==c.length||!/^\d+$/.test(u))return;
+ const add=function(i){ if(out.indexOf(i)<0)out.push(i); };
+ const oneOff=function(a,b){
+  if(!a||!b||a.length!==b.length)return false;
   let diff=0;
-  for(let k=0;k<c.length;k++){ if(u.charAt(k)!==c.charAt(k)){ diff++; if(diff>1)break; } }
-  if(diff===1)out.push(i);
+  for(let k=0;k<a.length;k++){ if(a.charAt(k)!==b.charAt(k)){ diff++; if(diff>1)break; } }
+  return diff===1;
+ };
+ if(typeof stripesCodeShape!=='function'||typeof stripesCandidates!=='function'||typeof stripesCanon!=='function'||typeof savedStripesDigits!=='function'){
+  // The shared matcher lives in a later script; if it somehow is not
+  // there, keep the old same-length stripes-slot offer, nothing more.
+  if(!/^\d{8,}$/.test(c))return [];
+  items.forEach(function(i){
+   const u=String(i.upc||'').trim();
+   if(/^\d+$/.test(u)&&oneOff(c,u))add(i);
+  });
+  return out;
+ }
+ if(!stripesCodeShape(c))return [];
+ const cands=stripesCandidates(c).filter(function(d){ return d.length>=8; });
+ items.forEach(function(i){
+  savedStripesDigits(i).forEach(function(u){
+   cands.forEach(function(d){
+    const canon=d.length>=12&&d.length<=14&&u.length>=12&&u.length<=14;
+    if(oneOff(canon?stripesCanon(d):d,canon?stripesCanon(u):u))add(i);
+   });
+  });
  });
  return out;
 }

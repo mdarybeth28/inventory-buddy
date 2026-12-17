@@ -425,7 +425,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.43</div>
+<div class="card small no-print">Version 28.44</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -461,6 +461,26 @@ function setPricesOn(on){ showPrices=!!on; try{ localStorage.setItem('inventoryB
 function togglePrices(){ if(window.teamMode&&teamMode())return; if(!showPrices&&window.pinIsSet&&pinIsSet()&&!ownerUnlocked()){ askOwnerPin('Owner PIN — type it to turn prices on.').then(function(ok){ if(ok)setPricesOn(true); }); return; } setPricesOn(!showPrices); }
 function scanEntryPrice(i,v){ if(!scanSession||!scanSession.entries[i])return; const t=String(v||'').trim(); if(t===''){ scanSession.entries[i].price=null; return; } const n=Number(t); scanSession.entries[i].price=(isFinite(n)&&n>=0)?Math.round(n*100)/100:null; }
 function persist(){localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));render();if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
+
+// ── V28.44: bulk rows that need a second look stay RED until reviewed.
+// The marker rides in the item name on purpose: the name is a field every
+// save path already carries (this phone, the cloud, and a helper's team
+// sync), so a red row can never quietly lose its flag on the way. Fixing
+// the item in Edit (or tapping Looks right) takes the marker back off.
+function reviewMarkerOf(i){ const m=String((i&&i.name)||'').match(/^⚠ (CHECK NAME|CHECK CODE|TWO SPOTS)(?: \(box (\d+)\))?(?: — ([\s\S]*))?$/); return m?{kind:m[1],box:m[2]||'',rest:m[3]||''}:null; }
+function reviewCleanName(name){ const m=reviewMarkerOf({name:name}); return m?m.rest:String(name||''); }
+function reviewMarkedName(kind,box,name){ return '⚠ '+kind+(box?(' (box '+box+')'):'')+(name?(' — '+name):''); }
+function markReviewed(id){
+  const x=items.find(function(i){return String(i.id)===String(id);}); if(!x)return;
+  const m=reviewMarkerOf(x); if(!m)return;
+  if(!m.rest){ editItem(id); return; }
+  x.name=m.rest; persist();
+}
+function showReviewItems(){ const b=document.getElementById('searchBox'); if(b)b.value='⚠'; render(); }
+function reviewBannerHTML(){
+  const n=items.filter(function(i){return reviewMarkerOf(i);}).length; if(!n)return '';
+  return '<div class="no-print" style="background:#f8d7da;color:#842029;border:2px solid #b02a37;border-radius:12px;padding:10px 12px;margin-bottom:10px"><b>🔴 '+n+' red one'+(n===1?'':'s')+' to review</b><div class="small" style="color:#842029">A name or code did not read right, or a box turned up in two spots. Everything saved anyway — these stay red until you fix them.</div><button type="button" class="secondary" style="margin-top:6px" onclick="showReviewItems()">Show me the red ones</button></div>';
+}
 function saveBusiness(){
  if(window.ibGate&&ibGate('saveBusiness'))return;
  const n=document.getElementById('businessName').value.trim();
@@ -540,7 +560,7 @@ function saveItem(){
  if(!name)return alert('Please enter an item name.');
  const data={name,cat:catEl.value,unit:unitEl.value,packSize:Number(packEl?.value||0),qty:Number(qtyEl.value||0),min:Number(minEl.value||0),orderQty:Number(orderEl.value||0),barcode:barcodeEl.value.trim(),upc:(document.getElementById('upc')?document.getElementById('upc').value.trim():''),supplierId:supplierEl?.value||'',location:locEl?locEl.value.trim():''}; data.chemical=!!(document.getElementById('chemical')&&document.getElementById('chemical').checked); data.price=priceFromInput();
  if(editingId){
-   const existing=items.find(x=>x.id===editingId);
+   const existing=items.find(x=>String(x.id)===String(editingId));
    if(!existing)return alert('This item could not be found. Refresh and try again.');
    Object.assign(existing,data);
  }else{
@@ -554,7 +574,7 @@ function editItem(id){
  const x=items.find(i=>String(i.id)===String(id));
  if(!x)return;
  editingId=id;
- document.getElementById('name').value=x.name||'';
+ document.getElementById('name').value=reviewCleanName(x.name||'');
  document.getElementById('cat').value=x.cat||'Food';
  populateLocationSelect();document.getElementById('location').value=x.location||'';lastLocationPick=x.location||'';
  document.getElementById('unit').value=x.unit||'cases';
@@ -596,12 +616,13 @@ function itemHTML(i){
  const pack=Number(i.packSize)||0;
  const totalUnits=pack>0 ? Math.max(0,Number(i.qty)||0)*pack : null;
  const qtyText=Number.isInteger(Number(i.qty))?Number(i.qty):Number(i.qty).toFixed(2).replace(/\.00$/,'');
- return `<div class="item"><div class="row"><div><b>${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${i.chemical?` <span class="badge" style="background:#fff3cd;color:#664d03">🧪 Chemical</span>`:''}${splitLocBadge(i)}</div>
+ const rev=reviewMarkerOf(i);
+ return `<div class="item"${rev?' style="background:#f8d7da;border:2px solid #b02a37"':''}>${rev?`<div style="color:#842029;font-weight:bold">🔴 ${rev.kind==='TWO SPOTS'?'In two spots — check where this belongs':(rev.kind==='CHECK NAME'?'Name did not read right — check this one':'Code did not read right — check this one')}${rev.box?` (box ${rev.box} in that bulk run)`:''}</div>`:''}<div class="row"><div><b>${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${i.chemical?` <span class="badge" style="background:#fff3cd;color:#664d03">🧪 Chemical</span>`:''}${splitLocBadge(i)}</div>
  <div class="${low?'low':'good'}">${low?'⚠️ LOW STOCK':'✓ In stock'} — ${qtyText} ${esc(i.unit)} <span class="small">(minimum ${i.min})</span></div>
  ${totalUnits!==null?`<div class="small">≈ ${Number.isInteger(totalUnits)?totalUnits:totalUnits.toFixed(1)} individual units remaining</div>`:''}
  ${low&&i.orderQty?`<div class="small">Suggested order: <b>${i.orderQty} ${esc(i.unit)}</b></div>`:''}${i.barcode?`<div class="small">Item #: ${esc(i.barcode)}</div>`:''}${i.upc?`<div class="small">Stripes barcode: ${esc(i.upc)}</div>`:''}${pack>0?`<div class="small">Items per package: ${esc(pack)} units per ${esc(i.unit)}</div>`:''}${(typeof pricesOn==='function'&&pricesOn())?(itemPrice(i)!=null?`<div class="small">Price: ${fmtMoney(itemPrice(i))} · On hand ≈ ${fmtMoney(itemPrice(i)*(Number(i.qty)||0))}</div>`:`<div class="small">No price set</div>`):''}${i.supplierId?`<div class="small">Supplier: ${esc(getSupplierName(i.supplierId))}</div>`:''}</div>
  <div><button type="button" onclick="change('${i.id}',-1)">−</button><button type="button" onclick="change('${i.id}',1)">+</button></div></div>
- <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="removeItem('${i.id}')">Delete</button></div></div>`;
+ <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="removeItem('${i.id}')">Delete</button>${rev?`<button type="button" class="primary" onclick="markReviewed('${i.id}')">${rev.rest?'✓ Looks right':'✏️ Type its name'}</button>`:''}</div></div>`;
 }
 function useItems(id){
  const item=items.find(i=>String(i.id)===String(id));
@@ -640,7 +661,7 @@ function useItems(id){
 function list(data){splitLocMap=buildSplitLocMap();return data.length?data.map(itemHTML).join(''):'<p class="small">Nothing here yet.</p>'}
 function render(){
  applyPriceVisibility();
- const sq=(document.getElementById('searchBox')?.value||'').toLowerCase().trim(); const shown=sq?items.filter(i=>String(i.name||'').toLowerCase().includes(sq)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(sq)||String(i.location||'').toLowerCase().includes(sq)):items; inventoryList.innerHTML=list(shown);
+ const sq=(document.getElementById('searchBox')?.value||'').toLowerCase().trim(); const shown=sq?items.filter(i=>String(i.name||'').toLowerCase().includes(sq)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(sq)||String(i.location||'').toLowerCase().includes(sq)):items; inventoryList.innerHTML=reviewBannerHTML()+list(shown);
  const low=items.filter(i=>Number(i.min)>0 && Number(i.qty)<=Number(i.min));lowList.innerHTML=list(low);
  const orderBox=document.getElementById('orderList'); if(orderBox) orderBox.innerHTML=low.length?low.map(i=>`<div class="item"><b>${esc(i.name)}</b> — order <b>${i.orderQty||'needed'}</b> ${esc(i.unit)} <span class="small">(${i.cat})</span></div>`).join(''):'<p class="small">Nothing needs ordering.</p>';
  document.getElementById('statItems').textContent=items.length;
@@ -1088,13 +1109,13 @@ function mergeVisionLabel(a,b){
   const pick=function(x,y){ if(x&&!codeLooksRisky(x))return x; if(y&&!codeLooksRisky(y))return y; return x||y||''; };
   const code=pick(a.code,b.code);
   const upc=(a.upc&&a.upc!==code)?a.upc:((b.upc&&b.upc!==code)?b.upc:'');
-  return {code:code,description:a.description||b.description,packSize:a.packSize||b.packSize,packText:a.packText||b.packText,reader:'vision',upc:upc,codeWarn:codeLooksRisky(code)||((code===a.code)&&!!a.codeWarn)||((code===b.code)&&!!b.codeWarn)};
+  return {code:code,description:a.description||b.description,packSize:a.packSize||b.packSize,packText:a.packText||b.packText,reader:'vision',upc:upc,codeWarn:codeLooksRisky(code)||((code===a.code)&&!!a.codeWarn)||((code===b.code)&&!!b.codeWarn),nameWarn:!!((a.description&&a.nameWarn)||(!a.description&&b.nameWarn))};
 }
 async function visionLabelInfo(file){
   const v=sanitizeVisionLabel(await visionRead(file,'label'));
   const code=v.code, desc=v.description, pack=v.packSize;
   if(!code&&!desc&&!pack)return null;
-  return {code:code,description:desc,packSize:pack,packText:v.packText,reader:'vision',upc:(v.barcode&&v.barcode!==code)?v.barcode:'',codeWarn:(codeLooksRisky(code)||v.unsure.indexOf('code')>=0)};
+  return {code:code,description:desc,packSize:pack,packText:v.packText,reader:'vision',upc:(v.barcode&&v.barcode!==code)?v.barcode:'',codeWarn:(codeLooksRisky(code)||v.unsure.indexOf('code')>=0),nameWarn:(v.unsure.indexOf('description')>=0||v.unsure.indexOf('name')>=0)};
 }
 // V28.25: the photo behind the current label read, kept so the
 // "send this photo to Mary" door can send the very photo that would
@@ -2922,19 +2943,102 @@ function chemFlagHTML(){
   }).join('');
 }
 function chemStatusNote(){ return chemMixAreas().length?' ⚠️ Chemical + food mixed in this area — see the red flag in the list.':''; }
+
+// ── V28.44 (Mary, after scanning for real): bulk beeps TWICE right when a
+// box needs a second look — name missed / check the name, code looks off,
+// or the same thing is in two spots — and the row stays red. A flag NEVER
+// blocks filing: 20 boxes save as 20 boxes, and the red ones are still
+// red in My Inventory until she reviews them. Good scans keep the sound
+// they always had (none, plus the short buzz the barcode reader already
+// did), so the double beep only ever means "look at this one."
+function bulkCurrentLoc(){
+  const le=document.getElementById('bulkLocation');
+  return le?String(le.value||'').trim():'';
+}
+function bulkEntryLoc(e){ return (e&&e.location&&String(e.location).trim())?String(e.location).trim():bulkCurrentLoc(); }
+function bulkSameItem(code,name,xCode,xName){
+  code=String(code||'').trim(); xCode=String(xCode||'').trim();
+  if(code&&xCode&&code===xCode)return true;
+  const n=String(name||'').trim().toLowerCase(), xn=reviewCleanName(xName||'').trim().toLowerCase();
+  return !!(n&&xn&&n===xn);
+}
+function bulkSavedMatches(e){
+  return (items||[]).filter(function(x){ return bulkSameItem(e.code,e.name,x.barcode,x.name); });
+}
+function bulkEntryFlags(e){
+  const s=scanSession; const flags=[];
+  const saved=bulkSavedMatches(e);
+  const loc=bulkEntryLoc(e);
+  // Report/guide loads keep their old behaviour exactly (their location
+  // wording is the supplier's, not a box in the wrong freezer) — the only
+  // new thing is a nameless row saves red instead of stopping the batch.
+  if(e.report){ if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'}); return flags; }
+  if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'});
+  else if(e.nameWarn&&!saved.length)flags.push({kind:'CHECK NAME',text:'check the name'});
+  if((!String(e.code||'').trim()||e.codeWarn===true||/^\d{8,}$/.test(String(e.code||'').trim()))&&!saved.length)flags.push({kind:'CHECK CODE',text:'check code'});
+  else if(String(e.code||'').trim()&&saved.length&&!saved.some(function(x){return String(x.barcode||'').trim()===String(e.code).trim();})&&saved.some(function(x){return String(x.barcode||'').trim();}))flags.push({kind:'CHECK CODE',text:'check code — name matches, code does not'});
+  const others=[];
+  function addLoc(L){ L=String(L||'').trim(); if(L&&(!loc||L.toLowerCase()!==loc.toLowerCase())&&!others.some(function(o){return o.toLowerCase()===L.toLowerCase();}))others.push(L); }
+  saved.forEach(function(x){ addLoc(x.location); });
+  if(s&&s.entries)s.entries.forEach(function(o){ if(o!==e&&bulkSameItem(e.code,e.name,o.code,o.name))addLoc(bulkEntryLoc(o)); });
+  // No spot picked for this box: only call it two spots when it really is
+  // already recorded in 2+ places, not just because it lives somewhere.
+  if(loc?others.length:others.length>1)flags.push({kind:'TWO SPOTS',text:'in two spots — also in: '+others.join(', '),others:others});
+  return flags;
+}
+function bulkFlagText(e,flags){
+  if(!flags.length)return '';
+  return ' <b style="color:#842029">🔴 '+(e.scanOrder?('Box '+e.scanOrder+' — '):'')+flags.map(function(f){return esc(f.text);}).join(' • ')+'. It will still save, red, until you review it.</b>';
+}
+let ibBeepCtx=null;
+function unlockBulkBeep(){
+  // Phones only let a page make sound after a tap. Bulk Scan opens from a
+  // tap, so the sound is woken up right there; if a phone still says no,
+  // the buzz (where allowed) and the red row carry the warning.
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return;
+    if(!ibBeepCtx)ibBeepCtx=new AC();
+    if(ibBeepCtx.state==='suspended')ibBeepCtx.resume();
+  }catch(e){}
+}
+function bulkDoubleBeep(){
+  try{ if(navigator.vibrate)navigator.vibrate([90,60,90]); }catch(e){}
+  try{
+    unlockBulkBeep(); if(!ibBeepCtx)return;
+    [0,0.22].forEach(function(off){
+      const t=ibBeepCtx.currentTime+off;
+      const o=ibBeepCtx.createOscillator(), g=ibBeepCtx.createGain();
+      o.type='sine'; o.frequency.value=740;
+      g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.22,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+      o.connect(g); g.connect(ibBeepCtx.destination); o.start(t); o.stop(t+0.18);
+    });
+  }catch(e){}
+}
 function scanSessionAdd(info){
   const code=String(info.code||'').trim();
-  if(!code&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return;
-  const ex=scanSession.entries.find(function(e){return code&&e.code===code;});
-  if(ex){ ex.count++; if(info.codeWarn===false)ex.warn=false; if(!ex.name&&info.description)ex.name=info.description; if(!ex.packSize&&info.packSize)ex.packSize=info.packSize; if(!ex.upc&&info.upc)ex.upc=info.upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
-  else { const ne={code:code,name:info.description||'',packSize:info.packSize||0,packText:info.packText||'',count:1,upc:info.upc||'',warn:!!info.codeWarn||code===''||!/^\d{6}$/.test(code)}; const cmn=chemMatchItem(code,info.description); if(cmn)ne.chemical=chemItemIsChemical(cmn); scanSession.entries.push(ne); }
+  if(!code&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return null;
+  const s=scanSession;
+  const isBulk=!!(s&&s.mode==='bulk');
+  const loc=(isBulk&&!info.deferLocation)?bulkCurrentLoc():'';
+  let name=reviewCleanName(String(info.description||'').trim());
+  if(isBulk&&!name){ const km=chemMatchItem(code,''); if(km)name=reviewCleanName(km.name||''); }
+  if(isBulk)s.scanCounter=(s.scanCounter||0)+1;
+  // Bulk keeps the same code in two spots as two rows (that IS the flag);
+  // End of Month keeps its old one-row-per-code count, untouched.
+  const ex=s.entries.find(function(e){return code&&e.code===code&&(!isBulk||String(e.location||'').trim().toLowerCase()===loc.toLowerCase());});
+  let entry;
+  if(ex){ entry=ex; ex.count++; if(info.codeWarn===false){ex.warn=false;ex.codeWarn=false;} if(!ex.name&&name){ex.name=name;ex.nameWarn=!!info.nameWarn;} else if(name&&!info.nameWarn)ex.nameWarn=false; if(!ex.packSize&&info.packSize)ex.packSize=info.packSize; if(!ex.upc&&info.upc)ex.upc=info.upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
+  else { entry={code:code,name:name,packSize:info.packSize||0,packText:info.packText||'',count:1,upc:info.upc||'',warn:!!info.codeWarn||code===''||!/^\d{6}$/.test(code),nameWarn:!!info.nameWarn,codeWarn:!!info.codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
+  if(isBulk&&bulkEntryFlags(entry).length)bulkDoubleBeep();
+  return entry;
 }
 function scanEntriesHTML(){
   const s=scanSession; if(!s||!s.entries.length)return '<p class="small">Nothing scanned yet. Point the camera at each case label — every scan lands here.</p>';
   return chemFlagHTML()+s.entries.map(function(e,i){
-    return '<div class="scanrow"><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
+    const bFlags=(s.mode==='bulk')?bulkEntryFlags(e):[];
+    return '<div class="scanrow"'+(bFlags.length?' style="background:#f8d7da;border:2px solid #b02a37;border-radius:12px;padding:8px"':'')+'><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
       +'<input style="flex:1;min-width:110px" value="'+esc(e.name)+'" placeholder="Item name" onchange="scanEntryEdit('+i+',\'name\',this.value)" aria-label="Item name">'
-      +'<span class="small">'+(e.packText?esc(e.packText):'')+scanInListTag(e.code)+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+(e.warn?'<b style="color:#b00020"> \u26a0 check code</b>':'')+'</span>'
+      +'<span class="small">'+(e.packText?esc(e.packText):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
       +(e.report?'<select style="flex:0 0 118px" onchange="scanEntryLoc('+i+',this)" aria-label="Location for this item">'+reportLocOptionsHTML(e.location)+'</select>':'')
       +(e.price!==undefined?'<span class="small" style="flex:0 0 auto">$</span><input type="number" min="0" step="0.01" inputmode="decimal" style="flex:0 0 64px" value="'+(e.price==null?'':e.price)+'" onchange="scanEntryPrice('+i+',this.value)" aria-label="Price for this item">':'')
       +(e.dup?'<b style="color:#b00020"> \u26a0 in the file twice \u2014 first one kept</b>':'')
@@ -2960,7 +3064,7 @@ function renderScanSession(){
     document.getElementById('eomTally').textContent='Counted so far: '+tally;
   }
 }
-function scanEntryEdit(i,f,v){ if(!scanSession)return; scanSession.entries[i][f]=String(v||'').trim(); renderScanSession(); }
+function scanEntryEdit(i,f,v){ if(!scanSession)return; const e=scanSession.entries[i]; e[f]=String(v||'').trim(); if(f==='name'&&e.name)e.nameWarn=false; if(f==='code'){ e.codeWarn=false; e.warn=!e.code||!/^\d{6}$/.test(e.code); } renderScanSession(); }
 function scanEntryCount(i,d){ if(!scanSession)return; scanSession.entries[i].count=Math.max(0,scanSession.entries[i].count+d); renderScanSession(); }
 function scanEntryCountSet(i,v,soft){
   // V28.13: report rows get a type-in count — typing the count IS the
@@ -2999,6 +3103,7 @@ function cancelScanSession(){
 
 // ── Bulk Scan (in the Box Label section) ──
 function startBulkScan(){
+  unlockBulkBeep();
   scanSession={mode:'bulk',location:'',entries:[],report:null};
   const loc=document.getElementById('bulkLocation');
   let seed=localStorage.getItem('ibBlLocation')||'';
@@ -3039,23 +3144,47 @@ function finishBulkScan(){
   const locEl=document.getElementById('bulkLocation'); const loc=locEl?locEl.value.trim():'';
   if(loc)localStorage.setItem('ibBlLocation',loc);
   const catEl=document.getElementById('bulkCategory'); const cat=catEl?catEl.value:'Food';
-  let added=0, matched=0;
-  for(const e of s.entries){
-    if(!e.count&&!e.report)continue;
+  let added=0, matched=0, red=0;
+  // V28.44: NOTHING in a bulk run blocks the save anymore. The old code
+  // stopped the whole batch on one nameless case (after already changing
+  // earlier rows in memory, so a retry could count them twice). Now every
+  // row files; a missed name, a code that looks off, or a box in two
+  // spots saves RED with its box number, code and spot, and stays red in
+  // My Inventory until it is reviewed. Flags are read BEFORE any row
+  // saves, so rows in the same run still see each other honestly.
+  const plans=s.entries.map(function(e){ return {e:e,flags:bulkEntryFlags(e)}; });
+  plans.forEach(function(plan,idx){
+    const e=plan.e, flags=plan.flags;
+    if(!e.count&&!e.report)return;
     const eloc=e.report?(e.location||''):(e.location||loc), ecat=e.report?(e.cat||'Food'):(e.cat||cat), eunit=e.unit||'cases';
+    const saved=bulkSavedMatches(e);
+    // Same spot (or no spot to clash with) adds to that row, like always.
+    // A different spot gets its OWN row at the spot it was scanned in, so
+    // the count never lands in the wrong freezer and both spots show.
     let match=null;
-    if(e.code)match=items.find(function(x){return x.barcode&&String(x.barcode).trim()===e.code;});
-    if(!match&&e.name){ const nl=e.name.toLowerCase(); match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;}); }
-    if(match){ match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc&&!match.upc)match.upc=e.upc; if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++; }
-    else{
-      if(!e.name){ alert('One scanned case has no name ('+(e.code||'no code read')+'). Type its name in the list, then file again.'); return; }
-      items.push({id:Date.now()+added,name:e.name,cat:ecat,location:eloc,unit:eunit,packSize:Number(e.packSize||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:e.upc||'',price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:null,supplierId:''}); added++;
+    if(e.report){
+      if(e.code)match=items.find(function(x){return x.barcode&&String(x.barcode).trim()===e.code;})||null;
+      if(!match&&e.name){ const nl=String(e.name).trim().toLowerCase(); match=items.find(function(x){return reviewCleanName(x.name).trim().toLowerCase()===nl;})||null; }
+    }else match=saved.find(function(x){ const xl=String(x.location||'').trim(); return !eloc||!xl||xl.toLowerCase()===String(eloc).trim().toLowerCase(); })||null;
+    const twoSpots=flags.some(function(f){return f.kind==='TWO SPOTS';});
+    if(match&&!(twoSpots&&eloc&&String(match.location||'').trim()&&String(match.location).trim().toLowerCase()!==String(eloc).trim().toLowerCase())){
+      match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc&&!match.upc)match.upc=e.upc; if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
+      // A row already in the list can still need a look (it is in two
+      // spots in this run). Mark it red too, unless it already is.
+      if(flags.length&&!e.report&&!reviewMarkerOf(match)){ match.name=reviewMarkedName(flags[0].kind,e.scanOrder,reviewCleanName(match.name)); red++; }
+    }else{
+      const base=saved[0]||null;
+      const plainName=String(e.name||'').trim()||(base?reviewCleanName(base.name):'');
+      const first=flags[0];
+      const name=first?reviewMarkedName(first.kind,e.scanOrder,plainName):plainName;
+      if(first)red++;
+      items.push({id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+idx*1000+added),name:name||reviewMarkedName('CHECK NAME',e.scanOrder,''),cat:(base&&twoSpots)?(base.cat||ecat):ecat,location:eloc,unit:(base&&twoSpots)?(base.unit||eunit):eunit,packSize:Number(e.packSize||(base?base.packSize:0)||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:e.upc||(base?base.upc||'':''),price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:(base&&twoSpots&&base.price!==undefined?base.price:null),chemical:!!(e.chemical||(base&&base.chemical)),supplierId:''}); added++;
     }
-  }
+  });
   persist();
   const total=s.entries.reduce(function(a,e){return a+e.count;},0);
-  document.getElementById('bulkStatus').textContent='Filed '+total+' case'+(total===1?'':'s')+' ✓ ('+matched+' added to items already in your list, '+added+' new item'+(added===1?'':'s')+' started.)';
-  scanSession.entries=[]; renderScanSession();
+  document.getElementById('bulkStatus').textContent='Filed '+total+' case'+(total===1?'':'s')+' ✓ ('+matched+' added to items already in your list, '+added+' new item'+(added===1?'':'s')+' started.)'+(red?(' 🔴 '+red+' red one'+(red===1?'':'s')+' saved too — they stay red in My Inventory until you review them.'):'');
+  scanSession.entries=[]; scanSession.scanCounter=0; renderScanSession();
 }
 
 // ── End of Month ──
@@ -3094,15 +3223,23 @@ function finishEom(){
   const counted={}; const order=[];
   s.entries.forEach(function(e){ if(e.code){ if(!(e.code in counted))order.push(e.code); counted[e.code]=(counted[e.code]||0)+e.count; } });
   const rows=[]; const seen={};
-  items.filter(function(it){ return !loc||(it.location||'').trim().toLowerCase()===loc.toLowerCase(); }).forEach(function(it){
-    const c=String(it.barcode||'').trim(); const sc=c?(counted[c]||0):0; if(c)seen[c]=1;
-    rows.push({id:it.id,name:it.name,code:c,loc:it.location||'',unit:it.unit||'',buddy:Number(it.qty||0),counted:sc,price:itemPrice(it),extra:false});
+  const inScope=items.filter(function(it){ return !loc||(it.location||'').trim().toLowerCase()===loc.toLowerCase(); });
+  const codeRows={}; inScope.forEach(function(it){ const c=String(it.barcode||'').trim(); if(c)codeRows[c]=(codeRows[c]||0)+1; });
+  inScope.forEach(function(it){
+    const c=String(it.barcode||'').trim(); if(c)seen[c]=1;
+    // V28.44: one code can now live in two spots on purpose. An
+    // all-locations count cannot tell which spot each scan came from, so
+    // it must never write the whole total into every spot.
+    const split=!loc&&c&&codeRows[c]>1;
+    rows.push({id:it.id,name:it.name,code:c,loc:it.location||'',unit:it.unit||'',buddy:Number(it.qty||0),counted:split?Number(it.qty||0):(c?(counted[c]||0):0),price:itemPrice(it),extra:false,split:!!split,splitTotal:split?(counted[c]||0):0});
   });
   order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return x.code===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],extra:true,packSize:e?e.packSize:0}); } });
   s.report=rows;
   const off=rows.filter(function(r){return r.buddy!==r.counted;});
   const pOn=(typeof pricesOn==='function'&&pricesOn());
   let h='<div class="card" style="margin-top:10px"><b>End of month — compare</b>';
+  const splitRows=rows.filter(function(r){return r.split;});
+  if(splitRows.length){ const names=[]; splitRows.forEach(function(r){ const t=reviewCleanName(r.name)+' ('+r.splitTotal+' scanned across its spots)'; if(names.indexOf(t)<0)names.push(t); }); h+='<div style="background:#f8d7da;color:#842029;border:2px solid #b02a37;border-radius:12px;padding:10px 12px;margin:8px 0"><b>🔴 In two spots — left as they were:</b> '+names.map(esc).join(', ')+'.<div class="small" style="color:#842029">An all-locations count cannot tell which spot each scan came from, so Buddy did not change these. Count that item one location at a time and it will be right.</div></div>'; }
   h+='<p class="small">Each scan counted as one case. <b>In Buddy</b> is the count already saved; <b>Counted</b> is what you scanned just now. Rows that differ are marked ⚠.</p>';
   h+='<table class="pullsheet-table"><tr><th>Item</th><th>In Buddy</th><th>Counted</th>'+(pOn?'<th>Value</th>':'')+'<th></th></tr>';
   rows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+(r.extra?' <span class="badge">not in your list</span>':'')+'</td><td>'+r.buddy+'</td><td>'+r.counted+'</td>'+(pOn?('<td>'+(r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">no price</span>')+'</td>'):'')+'<td>'+(r.buddy===r.counted?'✓':'⚠')+'</td></tr>'; });
@@ -3117,7 +3254,7 @@ function applyEomCounts(){
   const s=scanSession; if(!s||!s.report)return;
   if(!confirm('Update Buddy with these end-of-month counts? This replaces the on-hand numbers for the items in this count.'))return;
   s.report.forEach(function(r){
-    if(r.id){ const it=items.find(function(x){return x.id===r.id;}); if(it)it.qty=r.counted; }
+    if(r.split){ /* two spots, all-locations count: never guess */ } else if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it)it.qty=r.counted; }
     else if(r.extra){ items.push({id:Date.now()+Math.floor(Math.random()*100000),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,supplierId:''}); }
   });
   persist();
@@ -3177,12 +3314,12 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     if(!scanSession) return;
     var d=deriveSessCode(raw);
     var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:''};
-    scanSessionAdd(info);
+    var addedEntry=scanSessionAdd(info);
     noteSessionScan(info.code);
     var st=document.getElementById(sessStatusId);
     if(st) st.textContent='Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'');
     renderScanSession();
-    try{ if(navigator.vibrate) navigator.vibrate(50); }catch(e){}
+    try{ if(navigator.vibrate&&!(addedEntry&&scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)) navigator.vibrate(50); }catch(e){}
   }
   window.startSessionBarcode=function(readerId, statusId){
     if(sessScanner) return;
@@ -3367,7 +3504,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       if(status) status.textContent='Reading photo '+(i+1)+' of '+list.length+'...';
       try{
         info=await fastScanPhoto(list[i],status);
-        if(info&&(info.code||info.description)){ scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
+        if(info&&(info.code||info.description)){ info.deferLocation=true; scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
         else missed++;
       }catch(e){ missed++; }
       renderScanSession();

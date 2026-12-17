@@ -229,6 +229,8 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 
 <section id="add" class="card hidden">
 <h2 id="formTitle">Add an Item</h2>
+<p class="small no-print">Have the case label? A photo reads the whole label and fills in the blanks — you check it before anything saves.</p>
+<div class="row no-print" style="flex-wrap:wrap;gap:8px;margin:8px 0"><button type="button" class="primary" onclick="takeLabelPhotoFor('add')">📷 Take Photo of Label</button><button type="button" class="primary" onclick="loadLabelPhotoFor('add')">🖼️ Load Photo of Label</button></div><div id="addPhotoStatus" class="small" style="margin:4px 0 8px"></div>
 <label>Item name</label><input id="name" placeholder="Example: Hamburger Buns">
 <label>Category</label>
 <select id="cat"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select>
@@ -269,6 +271,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 </label>
 </div>
 <input id="quickSearch" placeholder="🔎 Search by item, number, or location..." oninput="renderQuick()">
+<div class="row no-print" style="flex-wrap:wrap;gap:8px;margin:8px 0"><button type="button" class="primary" onclick="takeLabelPhotoFor('quick')">📷 Take Photo to Find an Item</button><button type="button" class="primary" onclick="loadLabelPhotoFor('quick')">🖼️ Load Photo to Find an Item</button></div><div id="quickPhotoStatus" class="small" style="margin:4px 0 8px"></div>
 <div class="row no-print" style="justify-content:space-between">
 <button type="button" class="secondary" onclick="document.getElementById('quickSearch').value='';document.getElementById('quickCategory').value='';renderQuick()">Clear Filters</button>
 <span class="small" id="quickCountLabel"></span>
@@ -285,16 +288,22 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" type="button" onclick="switchCamera()">🔄 Switch Camera</button>
 <button type="button" class="secondary" onclick="captureBarcodePhoto()">📸 Take a Photo Instead</button>
 <button type="button" class="primary" id="useLabelPhotoBtn" style="display:none" onclick="takeUseLabelPhoto()">📷 Take Photo of Whole Label</button>
+<button type="button" class="primary" id="useLabelLoadBtn" style="display:none" onclick="loadUseLabelPhotos()">🖼️ Load Photos of Used Items</button>
+<button type="button" class="primary" id="labelPhotoTakeBtn" style="display:none" onclick="scannerWholeLabelPhoto(false)">📷 Take Photo of Whole Label</button>
+<button type="button" class="primary" id="labelPhotoLoadBtn" style="display:none" onclick="scannerWholeLabelPhoto(true)">🖼️ Load Photo of Whole Label</button>
 </div>
 <p id="torchStatus" class="small" style="text-align:center">If your phone supports flashlight control, turn it on for shiny or dark packages.</p>
 <button type="button" class="danger" onclick="stopScanner()">Close Scanner</button>
 <input type="file" id="barcodePhotoInput" accept="image/*" capture="environment" style="display:none" onchange="readBarcodePhoto(event)">
 <input type="file" id="useLabelCameraInput" accept="image/*" capture="environment" style="display:none" onchange="readUseLabelPhoto(event)">
+<input type="file" id="useLabelUploadInput" accept="image/*" multiple style="display:none" onchange="readUseLabelPhotos(event)">
+<input type="file" id="ibLabelCameraInput" accept="image/*" capture="environment" style="display:none" onchange="readLabelPhotoFor(event)">
+<input type="file" id="ibLabelUploadInput" accept="image/*" style="display:none" onchange="readLabelPhotoFor(event)">
 <div id="barcodeFileReader" style="position:absolute;left:-9999px;top:0;width:320px;height:240px;overflow:hidden"></div>
 </div>
 <div id="useLabelPanel" class="no-print"></div>
-<section id="inventory" class="card hidden"><h2>📋 My Inventory</h2><p class="small no-print">Use <b>🧮 Use Items</b> when you open a package and use individual items. Inventory Buddy keeps the remaining amount as a package fraction and also shows the estimated individual units left.</p><div class="no-print" style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="primary" onclick="startUseScanner()">📷 Scan Barcode to Use</button><button type="button" class="secondary" onclick="typeBarcodeToUse()">⌨️ Type Barcode to Use</button></div>
-<label>Search inventory</label><input id="searchBox" placeholder="Search by name, number, or location..." oninput="render()">
+<section id="inventory" class="card hidden"><h2>📋 My Inventory</h2><p class="small no-print">Use <b>🧮 Use Items</b> when you open a package and use individual items. Inventory Buddy keeps the remaining amount as a package fraction and also shows the estimated individual units left.</p><div class="no-print" style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="primary" onclick="startUseScanner()">📷 Scan Barcode to Use</button><button type="button" class="primary" onclick="loadUseLabelPhotos()">🖼️ Load Photos of Used Items</button><button type="button" class="secondary" onclick="typeBarcodeToUse()">⌨️ Type Barcode to Use</button></div>
+<div class="row no-print" style="flex-wrap:wrap;gap:8px;margin:8px 0"><button type="button" class="primary" onclick="takeLabelPhotoFor('inventory')">📷 Take Photo to Find an Item</button><button type="button" class="primary" onclick="loadLabelPhotoFor('inventory')">🖼️ Load Photo to Find an Item</button></div><div id="inventoryPhotoStatus" class="small" style="margin:4px 0 8px"></div><label>Search inventory</label><input id="searchBox" placeholder="Search by name, number, or location..." oninput="render()">
 <div id="inventoryList"></div></section>
 <section id="low" class="card hidden"><h2>⚠️ Low Stock</h2><div id="lowList"></div></section>
 <section id="monthly" class="screen hidden">
@@ -309,7 +318,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <input id="monthlySearch" placeholder="🔎 Search items or locations..." oninput="renderMonthlyFast()">
 </label>
 </div>
-<div class="monthly-actions">
+<div class="row no-print" style="flex-wrap:wrap;gap:8px;margin:8px 0"><button type="button" class="primary" onclick="takeLabelPhotoFor('monthly')">📷 Take Photo to Find an Item</button><button type="button" class="primary" onclick="loadLabelPhotoFor('monthly')">🖼️ Load Photo to Find an Item</button></div><div id="monthlyPhotoStatus" class="small" style="margin:4px 0 8px"></div><div class="monthly-actions">
 <button type="button" class="secondary" onclick="fillMonthlyFromCurrent()">Use Current Counts</button>
 <button type="button" class="secondary" onclick="setMonthlyToZero()">Set All Visible to 0</button>
 </div>
@@ -332,10 +341,10 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="eomStatus" class="small" style="margin-top:8px"></div>
 <div id="eomScanList" style="margin-top:8px"></div>
 <p class="small" id="eomTally" style="margin-top:8px"></p>
-<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Take Photo — snap and move on</button> <button type="button" class="secondary" onclick="document.getElementById('eomUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
+<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Take Photo — snap and move on</button> <button type="button" class="primary" onclick="sessionLoadPhotos('eom')">🖼️ Load Photos — several at once</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
 <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader. When you are finished, tap <b>Cancel</b> in the camera and you are back here (or tap Done Scanning Photos). If your phone will not reopen the camera by itself, Take Photo still works like always.</p>
 <input id="eomCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readEomLabel(event)" oncancel="ibCamCancelled('eom')">
-<input id="eomUploadInput" type="file" accept="image/*" class="hidden" onchange="readEomLabel(event)"><div id="eomReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="eomReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="eomReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('eom')">📷 Take Photo — snap and move on</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div>
+<input id="eomUploadInput" type="file" accept="image/*" multiple class="hidden" onchange="readEomLabel(event)"><div id="eomReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="eomReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="eomReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('eom')">📷 Take Photo — snap and move on</button><button type="button" class="primary" onclick="sessionLoadPhotos('eom')">🖼️ Load Photos</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div>
 <div class="row no-print" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishEom()">✅ Finish &amp; Compare</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Count</button></div>
 </div>
 <div id="eomReport" style="margin-top:12px"></div>
@@ -365,13 +374,13 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <select id="receiveSupplier"><option value="">No supplier selected</option></select>
 <div class="row" style="flex-wrap:wrap;margin-top:8px">
 <button type="button" class="primary" onclick="ibCamStart('receive')">📷 Take Photo</button>
-<button type="button" class="secondary" onclick="document.getElementById('receiveUploadInput').click()">⬆️ Upload Photo(s)</button>
+<button type="button" class="primary" onclick="document.getElementById('receiveUploadInput').click()">🖼️ Load Photos — several pages at once</button>
 <button type="button" class="secondary" onclick="ibCamDone('receive')">⏹ Done Taking Pages</button>
 </div>
 <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next page. When you have every page, tap <b>Cancel</b> in the camera and you are back here (or tap Done Taking Pages). If your phone will not reopen the camera by itself, Take Photo still works like always.</p>
 <input id="receiveCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="addReceiveFiles(event)" oncancel="ibCamCancelled('receive')">
 <input id="receiveUploadInput" type="file" accept="image/*" multiple class="hidden" onchange="addReceiveFiles(event)">
-<p class="small" style="margin-top:8px">📷 Camera won't open? If you opened this app from inside Messenger or Facebook, those apps block the camera — open it in Safari or Chrome instead. Or take the photo first, then tap Upload Photo(s).</p><div id="receivePreview" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px"></div>
+<p class="small" style="margin-top:8px">📷 Camera won't open? If you opened this app from inside Messenger or Facebook, those apps block the camera — open it in Safari or Chrome instead. Or take the photo first, then tap Load Photos.</p><div id="receivePreview" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px"></div>
 <div class="row" style="flex-wrap:wrap;margin-top:10px">
 <button type="button" class="primary" onclick="processReceiveOrder()">🔎 Read Order</button>
 <button type="button" class="secondary" onclick="clearReceivePhotos()">Clear Photos</button>
@@ -385,7 +394,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <select id="manualItem" onchange="updateManualConversion()" style="flex:1"><option value="">Choose an existing item...</option></select>
 <button type="button" class="secondary" onclick="populateManualItemSelect()">↻ Refresh items</button>
 </div>
-<label>Received quantity</label>
+<div class="row no-print" style="flex-wrap:wrap;gap:8px;margin:8px 0"><button type="button" class="primary" onclick="takeLabelPhotoFor('receive')">📷 Take Photo of the Case Label</button><button type="button" class="primary" onclick="loadLabelPhotoFor('receive')">🖼️ Load Photo of the Case Label</button></div><div id="receiveManualPhotoStatus" class="small" style="margin:4px 0 8px"></div><label>Received quantity</label>
 <input id="manualQty" type="number" min="0" step="0.01" placeholder="Example: 240" oninput="updateManualConversion()">
 <label>Receipt unit</label>
 <select id="manualReceiptUnit" onchange="updateManualConversion()"><option>units</option><option>cases</option><option>crates</option><option>boxes</option><option>each</option><option>lbs</option><option>packs</option><option>bags</option><option>other</option></select>
@@ -396,7 +405,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="receiveResults" style="margin-top:12px"></div>
 </section>
 
-<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="secondary" onclick="document.getElementById('boxLabelUploadInput').click()">⬆️ Upload Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Upload Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('bulk')">📷 Take Photo — snap and move on</button> <button type="button" class="secondary" onclick="document.getElementById('bulkUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('bulk')">⏹ Done Scanning Photos</button></div> <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader, and a photo it cannot read still lands as a red box so nothing goes missing. Finished, or need to change the location? Tap <b>Cancel</b> in the camera and you are back here — change the location, then tap Take Photo once and it keeps coming back again. If your phone will not reopen the camera by itself, Take Photo still works like always.</p> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)" oncancel="ibCamCancelled('bulk')"> <input id="bulkUploadInput" type="file" accept="image/*" class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="bulkReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('bulk')">📷 Take Photo — snap and move on</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
+<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelUploadInput').click()">🖼️ Load Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Load Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('bulk')">📷 Take Photo — snap and move on</button> <button type="button" class="primary" onclick="sessionLoadPhotos('bulk')">🖼️ Load Photos — several at once</button> <button type="button" class="secondary" onclick="ibCamDone('bulk')">⏹ Done Scanning Photos</button></div> <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader, and a photo it cannot read still lands as a red box so nothing goes missing. Finished, or need to change the location? Tap <b>Cancel</b> in the camera and you are back here — change the location, then tap Take Photo once and it keeps coming back again. If your phone will not reopen the camera by itself, Take Photo still works like always.</p> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)" oncancel="ibCamCancelled('bulk')"> <input id="bulkUploadInput" type="file" accept="image/*" multiple class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="bulkReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('bulk')">📷 Take Photo — snap and move on</button><button type="button" class="primary" onclick="sessionLoadPhotos('bulk')">🖼️ Load Photos</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
 <h2>📋 Order History</h2>
 <p class="small">See what you marked as ordered and when.</p>
 <div id="orderHistoryList"></div>
@@ -431,7 +440,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.50</div>
+<div class="card small no-print">Version 28.51</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -632,22 +641,22 @@ function itemHTML(i){
 }
 function useItems(id){
  const item=items.find(i=>String(i.id)===String(id));
- if(!item)return;
+ if(!item)return false;
  const pack=Number(item.packSize)||0;
  const current=Number(item.qty)||0;
  if(pack<=0){
    const raw=prompt(`How many ${item.unit} of ${item.name} did you use?`, '1');
-   if(raw===null)return;
+   if(raw===null)return false;
    const used=Number(raw);
-   if(!Number.isFinite(used)||used<=0)return alert('Enter a quantity greater than 0.');
+   if(!Number.isFinite(used)||used<=0){ alert('Enter a quantity greater than 0.'); return false; }
    item.qty=Math.max(0,current-used);
  } else {
    const total=current*pack;
    const raw=prompt(`How many individual ${item.name} items did you use?\nCurrently about ${Number.isInteger(total)?total:total.toFixed(1)} individual units remain.`, '1');
-   if(raw===null)return;
+   if(raw===null)return false;
    const used=Number(raw);
-   if(!Number.isFinite(used)||used<=0)return alert('Enter a quantity greater than 0.');
-   if(used>total+1e-9)return alert(`You only have about ${Number.isInteger(total)?total:total.toFixed(1)} individual units remaining.`);
+   if(!Number.isFinite(used)||used<=0){ alert('Enter a quantity greater than 0.'); return false; }
+   if(used>total+1e-9){ alert(`You only have about ${Number.isInteger(total)?total:total.toFixed(1)} individual units remaining.`); return false; }
    item.qty=Math.max(0,current-(used/pack));
  }
  localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));
@@ -663,6 +672,7 @@ function useItems(id){
  }catch(e){ console.warn('Immediate refresh warning:',e); }
  const flash=document.getElementById('appReady');
  if(flash){ flash.textContent='✓ Inventory updated'; flash.style.opacity='1'; setTimeout(()=>{flash.textContent='✓ Ready';},1400); }
+ return true;   // V28.51: a count really moved (Cancel above returns false)
 }
 function list(data){splitLocMap=buildSplitLocMap();return data.length?data.map(itemHTML).join(''):'<p class="small">Nothing here yet.</p>'}
 function render(){
@@ -959,15 +969,28 @@ function onScanSuccess(decodedText){
 // "add this barcode to the item first", somewhere else. Now the scanned
 // stripes are KEPT, one photo of the whole label goes through the same
 // label reader Box Label and Bulk already use, and the saved item it
-// finds comes back for a look before anything is remembered. Nothing
-// here changes a count: remembering stripes never does (the v28.49
-// rules, unchanged), and a count only moves if she then taps a Use
-// button and answers the usual Use prompt. Stripes that belong to a
-// different saved item, a different number already saved, or a photo
-// whose stripes disagree with the ones just scanned are refused whole.
-// A box that is not in the list at all is said plainly -- this door
-// never invents an item and never touches a count for one.
+// finds comes back for a look before anything is remembered.
+//
+// V28.51 (Mary, Dec 17, at work): the distributor sticker stripes CHANGE
+// per case/order for the same stable item number -- three different
+// stripes numbers for one item in one day -- and v28.50 red-blocked the
+// whole-label Use because a different number was already saved. The
+// item number printed on the label is the identity. Differing stripes
+// never block a use, are never quietly overwritten, never have to be
+// remembered, and are never stolen from another item; they are simply
+// ignored for that use, and the panel says so plainly. Stripes are only
+// remembered when none are saved yet (or they are the ones saved).
+// And: "I have photos of other used items I couldn't get to load" --
+// Load Photos of Used Items picks photos ALREADY on the phone, several
+// at once. They are read strictly in order, one at a time (the next is
+// not even read until this one is used or skipped, so counts and
+// matching always see the last tap), each comes back for a look, an
+// unreadable one stays right there to retry or skip, and a finished
+// photo cannot be used twice. A count only ever moves in the usual Use
+// prompt; Cancel there stays on the same photo. A box that is not in
+// the list at all is said plainly -- this door never invents an item.
 let useLabelStripes='', useLabelTargets=[], useLabelRead=null;
+let usePhotoQueue=[], usePhotoAt=-1, usePhotoBusy=false, usePhotoUsed=0, usePhotoSkipped=0, usePhotoGen=0;
 function useLabelName(x){ return (typeof reviewCleanName==='function')?reviewCleanName((x&&x.name)||''):String((x&&x.name)||''); }
 function useLabelPanel(){ return document.getElementById('useLabelPanel'); }
 function useLabelSay(html){
@@ -978,18 +1001,32 @@ function useLabelSay(html){
 }
 function useLabelButtons(retake){
  return '<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">'
-  +(retake?'<button type="button" class="primary" onclick="takeUseLabelPhoto()">📷 Take Photo of Whole Label</button>':'')
+  +(retake?'<button type="button" class="primary" onclick="takeUseLabelPhoto()">📷 Take Photo of Whole Label</button>'
+         +'<button type="button" class="primary" onclick="loadUseLabelPhotos()">🖼️ Load Photos of Used Items</button>':'')
   +'<button type="button" class="secondary" onclick="closeUseLabelPanel()">Close</button></div>';
 }
-function closeUseLabelPanel(){ useLabelStripes=''; useLabelTargets=[]; useLabelRead=null; useLabelSay(''); }
+function usePhotoQueueActive(){ return usePhotoAt>=0&&usePhotoAt<usePhotoQueue.length; }
+function usePhotoWhere(){ return usePhotoQueueActive()?('Photo '+(usePhotoAt+1)+' of '+usePhotoQueue.length+' — '):''; }
+function usePhotoQueueButtons(retry){
+ return '<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">'
+  +(retry?'<button type="button" class="primary" onclick="retryUseLabelPhoto()">↻ Try This Photo Again</button>':'')
+  +'<button type="button" class="secondary" onclick="skipUseLabelPhoto()">Skip This Photo</button>'
+  +'<button type="button" class="secondary" onclick="stopUseLabelPhotos()">Stop</button></div>';
+}
+function closeUseLabelPanel(){
+ usePhotoGen++; useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
+ usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false; usePhotoUsed=0; usePhotoSkipped=0;
+ useLabelSay('');
+}
 function showUseUnknownStripes(code){
  const raw=String(code||'').trim();
+ usePhotoGen++; usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false;
  useLabelStripes=(typeof learnableStripes==='function')?learnableStripes(raw):'';
  useLabelTargets=[]; useLabelRead=null;
  return useLabelSay('<b>Buddy does not know this barcode yet</b>'
   +'<p class="small">Barcode <b>'+esc(raw)+'</b> is not saved on any item, so nothing was used and no count changed. '
   +(useLabelStripes?'Buddy is holding on to those stripes. ':'')
-  +'Snap a photo of the <b>whole label</b> right here and Buddy will read the item number and name off it — you get a look before anything is remembered.</p>'
+  +'Snap a photo of the <b>whole label</b> right here, or <b>load photos you already took</b> — Buddy will read the item number and name off each one, and you get a look before anything is used.</p>'
   +useLabelButtons(true)
   +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><button type="button" class="secondary" onclick="closeUseLabelPanel();startUseScanner()">🔫 Scan the stripes again</button></div>');
 }
@@ -1002,10 +1039,67 @@ function takeUseLabelPhoto(){
  const inp=document.getElementById('useLabelCameraInput');
  if(inp){ inp.value=''; inp.click(); }
 }
+function loadUseLabelPhotos(){
+ // Photos already on the phone, several at once -- no capture on this
+ // input, so the phone opens the photo library, never the camera. Same
+ // synchronous tap rule as the camera door.
+ stopScanner();
+ const inp=document.getElementById('useLabelUploadInput');
+ if(inp){ inp.value=''; inp.click(); }
+}
+async function readUseLabelPhotos(event){
+ let files=Array.prototype.slice.call((event.target&&event.target.files)||[]);
+ event.target.value='';
+ if(!files.length)return;   // Cancel in the picker: panel exactly as it was
+ const seenKeys={}; files=files.filter(function(f){ const k=ibPhotoKey(f); if(!k)return true; if(seenKeys[k])return false; seenKeys[k]=1; return true; });   // the same photo in one pick is one photo, never two uses
+ usePhotoGen++; usePhotoQueue=files; usePhotoAt=0; usePhotoBusy=false;
+ usePhotoUsed=0; usePhotoSkipped=0; useLabelTargets=[]; useLabelRead=null;
+ if(files.length!==1)useLabelStripes='';   // scanned stripes can only belong to ONE box; each loaded label stands on its own item number
+ return readUsePhotoQueueCurrent();
+}
+async function readUsePhotoQueueCurrent(){
+ if(!usePhotoQueueActive()||usePhotoBusy)return;
+ const gen=usePhotoGen, at=usePhotoAt, file=usePhotoQueue[at];
+ usePhotoBusy=true; useLabelTargets=[]; useLabelRead=null;
+ const p=useLabelPanel(); if(!p){ usePhotoBusy=false; return; }
+ p.innerHTML='<div class="card" style="margin-top:10px" id="useLabelStatus">Reading photo '+(at+1)+' of '+usePhotoQueue.length+'…</div>';
+ if(p.scrollIntoView)p.scrollIntoView({block:'start'});
+ let info=null;
+ try{ info=(typeof fastScanPhoto==='function')?await fastScanPhoto(file,document.getElementById('useLabelStatus')||{textContent:''}):null; }catch(e){ info=null; }
+ if(gen!==usePhotoGen||at!==usePhotoAt)return;   // stopped/replaced while reading: that read lands nowhere
+ usePhotoBusy=false;
+ if(!info||(!info.code&&!info.description&&!info.upc)){
+  return useLabelSay('<b>'+usePhotoWhere()+'that photo could not be read</b><p class="small">Nothing was used and no count changed. The photo is still right here — try it again, or skip it and keep going. The rest of your photos are still in line.</p>'+usePhotoQueueButtons(true));
+ }
+ return presentUseLabelRead(info,true);
+}
+function retryUseLabelPhoto(){ if(usePhotoQueueActive()&&!usePhotoBusy)return readUsePhotoQueueCurrent(); }
+function skipUseLabelPhoto(){
+ if(!usePhotoQueueActive()||usePhotoBusy)return;
+ usePhotoSkipped++; return advanceUseLabelPhoto();
+}
+function stopUseLabelPhotos(){
+ const left=usePhotoQueueActive()?(usePhotoQueue.length-usePhotoAt):0, used=usePhotoUsed;
+ usePhotoGen++; usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false;
+ useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
+ return useLabelSay('<b>Stopped</b><p class="small">'+used+' photo'+(used===1?'':'s')+' used. '
+  +(left?('The other '+left+' photo'+(left===1?' was':'s were')+' not used, and no count changed for '+(left===1?'it':'them')+'.'):'No other count changed.')
+  +'</p>'+useLabelButtons(true));
+}
+function advanceUseLabelPhoto(){
+ useLabelTargets=[]; useLabelRead=null; useLabelStripes='';
+ usePhotoAt++;
+ if(usePhotoAt<usePhotoQueue.length)return readUsePhotoQueueCurrent();
+ const total=usePhotoQueue.length, used=usePhotoUsed, skipped=usePhotoSkipped;
+ usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false;
+ return useLabelSay('<b>All '+total+' photo'+(total===1?'':'s')+' done ✓</b><p class="small">'
+  +used+' used, '+skipped+' skipped. A count only changed where you answered the usual Use prompt.</p>'+useLabelButtons(true));
+}
 async function readUseLabelPhoto(event){
  const file=event.target.files&&event.target.files[0];
  event.target.value='';
  if(!file)return;   // Cancel in the camera: right back here, nothing lost
+ usePhotoGen++; usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false;
  const p=useLabelPanel(); if(!p)return;
  p.innerHTML='<div class="card" style="margin-top:10px" id="useLabelStatus">Reading the whole label…</div>';
  let info=null;
@@ -1015,18 +1109,25 @@ async function readUseLabelPhoto(event){
    +(useLabelStripes?' Buddy is still holding on to the stripes you scanned ('+esc(useLabelStripes)+').':'')
    +' Try a closer, straight-on photo with the whole label filling the picture.</p>'+useLabelButtons(true));
  }
+ return presentUseLabelRead(info,false);
+}
+function presentUseLabelRead(info,queued){
+ const where=queued?usePhotoWhere():'';
  const photoStripes=(typeof learnableStripes==='function')?learnableStripes(info.upc):'';
+ let stripesIgnored=false;
  if(useLabelStripes&&photoStripes&&typeof stripesCanon==='function'&&stripesCanon(useLabelStripes)!==stripesCanon(photoStripes)){
-  return useLabelSay('<b>🔴 Careful — two different stripes numbers</b><p class="small">The stripes you scanned were <b>'+esc(useLabelStripes)+'</b>, but the label photo read <b>'+esc(photoStripes)+'</b>. One of those reads is wrong, so Buddy remembered nothing and no count changed. Check you are on the same box, then take the label photo again.</p>'+useLabelButtons(true));
+  const readCode=String(info.code||'').trim();
+  const exactPre=readCode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===readCode;}):[];
+  if(exactPre.length){ stripesIgnored=true; info.upc=''; }   // V28.51: the item number matched, so two disagreeing stripes reads block nothing -- and neither is remembered
+  else return useLabelSay('<b>'+where+'two different stripes numbers, and no item number matched</b><p class="small">The stripes you scanned were <b>'+esc(useLabelStripes)+'</b>, but the label photo read <b>'+esc(photoStripes)+'</b>, and the label\'s item number is not in your list — so Buddy cannot tell which box this is. Nothing was remembered and no count changed.</p>'+(queued?usePhotoQueueButtons(true):useLabelButtons(true)));
  }
- if(useLabelStripes)info.upc=useLabelStripes;
+ if(useLabelStripes&&!stripesIgnored)info.upc=useLabelStripes;
  if(typeof resolveLabelStripes==='function')info=resolveLabelStripes(info);
+ if(stripesIgnored)info._stripesChanging=true;
  useLabelRead=info;
- if(info._stripesConflict){
-  return useLabelSay('<b>🔴 Careful — the item code and the stripes belong to different items</b><p class="small">Those stripes are saved on '+esc(info._stripesConflict.name)+(info._stripesConflict.code?(' (item '+esc(info._stripesConflict.code)+')'):'')+', but the label read item code '+esc(info.code)+'. Buddy remembered nothing and no count changed.</p>'+useLabelButtons(true));
- }
  const code=String(info.code||'').trim(), name=String(info.description||'').trim();
  let targets=code?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
+ const exactCode=!!targets.length;
  if(!targets.length&&info.upc&&typeof stripesSavedMatches==='function')targets=stripesSavedMatches(info.upc);
  if(!targets.length&&name){
   const byName=items.filter(function(x){return useLabelName(x).trim().toLowerCase()===name.toLowerCase();});
@@ -1035,58 +1136,198 @@ async function readUseLabelPhoto(event){
  }
  useLabelTargets=targets;
  if(!targets.length){
-  return useLabelSay('<b>This box is not in your list yet</b><p class="small">The label read '
+  return useLabelSay('<b>'+where+'this box is not in your list yet</b><p class="small">The label read '
    +(code?('item code <b>'+esc(code)+'</b>'):'no item code')+(name?(' — '+esc(name)):'')
-   +', and no saved item matches it. Nothing was used and no count changed. Add the case in <b>Box Label</b> first, and Buddy will know it from then on.</p>'+useLabelButtons(true));
+   +', and no saved item matches it. Nothing was used and no count changed. Add the case in <b>Box Label</b> first, and Buddy will know it from then on.</p>'
+   +(queued?usePhotoQueueButtons(false):useLabelButtons(true)));
  }
  const stripes=(typeof learnableStripes==='function')?learnableStripes(info.upc):'';
  const check=stripes&&typeof stripesLearnCheck==='function'?stripesLearnCheck(targets,stripes):null;
- if(check&&(check.reason==='conflict'||check.reason==='different')){
-  const who=useLabelName(targets[0]);
-  return useLabelSay('<b>🔴 Careful — those stripes do not agree with your list</b><p class="small">'
-   +(check.reason==='conflict'
-     ?('Stripes '+esc(stripes)+' already belong to '+esc(useLabelName(check.owners[0]))+((check.owners[0]&&check.owners[0].barcode)?(' (item '+esc(String(check.owners[0].barcode).trim())+')'):'')+', not '+esc(who)+'.')
-     :(esc(who)+' already has a different stripes number saved ('+esc(check.different)+'). Buddy will not quietly swap it.'))
-   +' Nothing was remembered and no count changed.</p>'+useLabelButtons(true));
- }
+ // V28.51: differing stripes (a different number saved, or these saved
+ // on another item) are IGNORED here, never a red block. The printed
+ // item number is the identity; the stripes are not saved on this item
+ // and nothing is overwritten or stolen.
+ const changing=!!info._stripesChanging||!!(check&&(check.reason==='conflict'||check.reason==='different'));
+ const canRemember=!!(stripes&&check&&(check.reason==='ready'||check.reason==='known'));
  const spots=targets.map(function(x){ return (x.location?esc(x.location)+' — ':'')+'on hand '+Number(x.qty||0); }).join(' • ');
- let h='<b>Found it: '+esc(useLabelName(targets[0]))+'</b>'
+ let h='<b>'+where+'Found it: '+esc(useLabelName(targets[0]))+'</b>'
   +'<p class="small">'+(targets[0].barcode?('Item '+esc(String(targets[0].barcode).trim())+' • '):'')+spots
-  +(stripes?('<br>Stripes: <b>'+esc(stripes)+'</b> — check them against the label before you tap.'):'<br>No stripes number came off that photo, so there is nothing new to remember.')
+  +(changing?('<br>'+(exactCode?'Item number matched. ':'')+'The box stripes are different this time — box stripes can change, so Buddy is going by the item number and will not save these stripes on it.')
+    :(stripes?('<br>Stripes: <b>'+esc(stripes)+'</b> — check them against the label before you tap.'):'<br>No stripes number came off that photo, so there is nothing new to remember.'))
   +'<br>No count has changed. A count only moves if you tap a Use button.</p>'
   +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">';
- if(stripes)h+='<button type="button" class="secondary" onclick="rememberUseLabel(-1,false)">🔖 Remember stripes only — don\'t change count</button>';
+ if(!queued&&canRemember)h+='<button type="button" class="secondary" onclick="rememberUseLabel(-1,false)">🔖 Remember stripes only — don\'t change count</button>';
  targets.forEach(function(x,i){
-  const where=targets.length>1&&x.location?(' ('+esc(x.location)+')'):'';
-  h+=stripes
-   ?'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🔖 Remember, then Use'+where+'</button>'
-   :'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🧮 Use this item'+where+'</button>';
+  const whereSpot=targets.length>1&&x.location?(' ('+esc(x.location)+')'):'';
+  h+=canRemember
+   ?'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🔖 Remember, then Use'+whereSpot+'</button>'
+   :'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🧮 Use this item'+whereSpot+'</button>';
  });
- h+='<button type="button" class="secondary" onclick="closeUseLabelPanel()">Cancel</button></div>';
+ h+=queued
+  ?'<button type="button" class="secondary" onclick="skipUseLabelPhoto()">Skip This Photo</button><button type="button" class="secondary" onclick="stopUseLabelPhotos()">Stop</button></div>'
+  :'<button type="button" class="secondary" onclick="closeUseLabelPanel()">Cancel</button></div>';
  return useLabelSay(h);
 }
 function rememberUseLabel(idx,thenUse){
+ if(usePhotoBusy)return;   // a photo is being read: no tap can use the last one again
+ const queued=usePhotoQueueActive();
  const targets=(useLabelTargets||[]).filter(function(x){ return items.indexOf(x)>=0; });
- if(!targets.length)return useLabelSay('<b>That item is not in the list anymore</b><p class="small">Nothing was remembered and no count changed.</p>'+useLabelButtons(true));
+ if(!targets.length){
+  if(!useLabelRead)return;   // already finished/skipped: a second tap does nothing
+  return useLabelSay('<b>That item is not in the list anymore</b><p class="small">Nothing was remembered and no count changed.</p>'+(queued?usePhotoQueueButtons(false):useLabelButtons(true)));
+ }
  const stripes=(useLabelRead&&typeof learnableStripes==='function')?learnableStripes(useLabelRead.upc):'';
- let changed=[];
+ let changed=[], changing=!!(useLabelRead&&useLabelRead._stripesChanging);
  if(stripes){
-  const r=learnStripesForItems(targets,stripes,true);
-  if(r.reason==='conflict'||r.reason==='different'||r.reason==='invalid'||r.reason==='no-item'){
-   return useLabelSay('<b>🔴 Buddy did not remember those stripes</b><p class="small">They do not agree with what is already saved, so nothing was changed and nothing was used.</p>'+useLabelButtons(true));
-  }
+  const r=learnStripesForItems(targets,stripes,true);   // shared rules: ready/known only -- differing or another item's stripes write nothing
+  if(r.reason==='conflict'||r.reason==='different')changing=true;
   changed=r.changed||[];
  }
  const who=useLabelName(targets[0]);
  if(thenUse){
   const pick=targets[idx]||targets[0];
+  useLabelTargets=[];   // this photo is spoken for before the prompt opens
+  const did=useItems(pick.id);   // the usual prompt decides the count
+  if(did===false){ useLabelTargets=targets; return; }   // Cancel there: same photo, same panel, no count changed
+  if(queued){ usePhotoUsed++; return advanceUseLabelPhoto(); }
   closeUseLabelPanel();
-  useItems(pick.id);   // the usual prompt; Cancel there still changes no count
   return;
  }
  const still=targets.length===1?(' (still '+Number(targets[0].qty||0)+')'):'';
  useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
+ if(changing)return useLabelSay('<b>Nothing needed for '+esc(who)+'</b><p class="small">The item number is what matters — box stripes can change, so Buddy did not swap or save these stripes. The count did not change'+still+'.</p>'+useLabelButtons(false));
  return useLabelSay('<b>'+(changed.length?('Remembered the stripes for '+esc(who)+' ✓'):('Buddy already knows those stripes for '+esc(who)+' ✓'))+'</b><p class="small">The count did not change'+still+'. Scan those stripes anywhere now and Buddy will know the box.</p>'+useLabelButtons(false));
+}
+// ── V28.51: photo for everything, just in case it is needed (Mary,
+// Dec 17). The session doors (Bulk, End of Month, First Load, report,
+// invoice, used items) keep their own queues above and below; this is
+// the one shared whole-label lookup for the single-item doors: Add/Edit,
+// Inventory search, Quick Count, Monthly Inventory, and Receive's
+// manual item pick. Both choices everywhere -- Take Photo now, or Load
+// Photo from photos already on the phone -- through the same whole-label
+// reader, never stripes-only. The printed item number is the identity
+// and differing box stripes block nothing. The photo itself changes no
+// count, no monthly draft and no saved item: it finds the item, picks it
+// in a list, or fills BLANK form fields for her look before Save.
+function ibPhotoKey(f){
+ // The same file picked twice, when the phone says enough to tell.
+ if(!f||!f.name||!f.size)return '';
+ return String(f.name)+'|'+f.size+'|'+(f.lastModified||'');
+}
+let ibLabelPhotoDoor='', ibLabelPhotoFoundId=null;
+function ibLabelPhotoStatusEl(door){
+ return document.getElementById({add:'addPhotoStatus',inventory:'inventoryPhotoStatus',quick:'quickPhotoStatus',monthly:'monthlyPhotoStatus',receive:'receiveManualPhotoStatus'}[door]||'');
+}
+function ibLabelPhotoSay(door,html){
+ const el=ibLabelPhotoStatusEl(door); if(!el)return false;
+ el.innerHTML=html||'';
+ if(html&&el.scrollIntoView)el.scrollIntoView({block:'start'});
+ return true;
+}
+function takeLabelPhotoFor(door){
+ ibLabelPhotoDoor=door; stopScanner();
+ const inp=document.getElementById('ibLabelCameraInput');
+ if(inp){ inp.value=''; inp.click(); }   // same tap, never after an await
+}
+function loadLabelPhotoFor(door){
+ ibLabelPhotoDoor=door; stopScanner();
+ const inp=document.getElementById('ibLabelUploadInput');   // no capture: the photo library
+ if(inp){ inp.value=''; inp.click(); }
+}
+function scannerWholeLabelPhoto(load){
+ // In the live stripes scanner (Box Label / Fast Add): the WHOLE label,
+ // not just the stripes again. It lands on the Box Label review card,
+ // exactly like that door's own Take/Load Photo.
+ stopScanner();
+ if(typeof show==='function')show('boxlabel');
+ const inp=document.getElementById(load?'boxLabelUploadInput':'boxLabelCameraInput');
+ if(inp){ inp.value=''; inp.click(); }
+}
+function ibLabelPhotoTargets(info){
+ const code=String((info&&info.code)||'').trim(), name=String((info&&info.description)||'').trim();
+ let targets=code?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
+ if(!targets.length&&info.upc&&typeof stripesSavedMatches==='function')targets=stripesSavedMatches(info.upc);
+ if(!targets.length&&name){
+  const byName=items.filter(function(x){return useLabelName(x).trim().toLowerCase()===name.toLowerCase();});
+  const codes=[]; byName.forEach(function(x){ const c=String(x.barcode||'').trim(); if(c&&codes.indexOf(c)<0)codes.push(c); });
+  if(codes.length<=1)targets=byName;
+ }
+ return targets;
+}
+function ibLabelPhotoEditFound(){
+ const id=ibLabelPhotoFoundId; ibLabelPhotoFoundId=null;
+ if(id!==null&&typeof editItem==='function')editItem(id);   // her explicit tap, never the photo's
+}
+async function readLabelPhotoFor(event){
+ const file=event.target.files&&event.target.files[0];
+ event.target.value='';
+ if(!file)return;   // Cancel: exactly where she was
+ const door=ibLabelPhotoDoor; if(!door)return;
+ ibLabelPhotoSay(door,'Reading the whole label…');
+ let info=null;
+ try{ info=(typeof fastScanPhoto==='function')?await fastScanPhoto(file,ibLabelPhotoStatusEl(door)||{textContent:''}):null; }catch(e){ info=null; }
+ if(!info||(!info.code&&!info.description&&!info.upc)){
+  return ibLabelPhotoSay(door,'<b>That photo could not be read.</b> Nothing changed. Try a closer, straight-on photo with the whole label filling the picture, or type it in like always.');
+ }
+ if(typeof resolveLabelStripes==='function')info=resolveLabelStripes(info);
+ const code=String(info.code||'').trim(), name=String(info.description||'').trim();
+ const targets=ibLabelPhotoTargets(info);
+ const stripes=(typeof learnableStripes==='function')?learnableStripes(info.upc):'';
+ const check=stripes&&targets.length&&typeof stripesLearnCheck==='function'?stripesLearnCheck(targets,stripes):null;
+ const changing=!!info._stripesChanging||!!(check&&(check.reason==='conflict'||check.reason==='different'));
+ const stripeNote=changing?' The box stripes are different this time — box stripes can change, so Buddy went by the item number and changed no stripes.':'';
+ const readWhat=(code?('item code <b>'+esc(code)+'</b>'):'no item code')+(name?(' — '+esc(name)):'');
+ if(door==='add'){
+  const el=function(id){ return document.getElementById(id); };
+  const editing=(typeof editingId!=='undefined'&&editingId)?items.find(function(x){return String(x.id)===String(editingId);}):null;
+  if(targets.length&&!editing){
+   ibLabelPhotoFoundId=targets[0].id;
+   return ibLabelPhotoSay(door,'<b>Already in your list: '+esc(useLabelName(targets[0]))+'</b>'
+    +(targets[0].barcode?(' (item '+esc(String(targets[0].barcode).trim())+')'):'')
+    +' — on hand '+targets.map(function(x){return (x.location?esc(x.location)+' ':'')+Number(x.qty||0);}).join(' • ')
+    +'. Buddy filled nothing in, so no duplicate starts.'+stripeNote
+    +' <button type="button" class="secondary" onclick="ibLabelPhotoEditFound()">✏️ Edit that item</button>');
+  }
+  if(editing&&targets.length&&!targets.some(function(x){return x===editing;})){
+   return ibLabelPhotoSay(door,'<b>That label is '+esc(useLabelName(targets[0]))+', not the item you are editing.</b> Nothing was changed.');
+  }
+  if(editing&&code&&String(editing.barcode||'').trim()&&String(editing.barcode).trim()!==code){
+   return ibLabelPhotoSay(door,'<b>That label reads item code '+esc(code)+', and this item is '+esc(String(editing.barcode).trim())+'.</b> Nothing was changed.');
+  }
+  // Blank fields only: what she typed, every count, and every saved
+  // number stay exactly as they are until her own Save tap.
+  const filled=[];
+  const fill=function(id,value,label){
+   const e=el(id); if(e&&value&&!String(e.value||'').trim()){ e.value=value; filled.push(label); }
+  };
+  fill('name',targets.length?useLabelName(targets[0]):name,'name');
+  fill('barcode',code||(targets[0]&&String(targets[0].barcode||'').trim())||'','item number');
+  if(info.packSize)fill('packSize',String(info.packSize),'pack size');
+  if(stripes&&!changing)fill('upc',stripes,'stripes');
+  return ibLabelPhotoSay(door,'<b>Label read: '+readWhat+'.</b> '
+   +(filled.length?('Buddy filled in the blank '+filled.join(', ')+' — check it before you save. Count and everything you typed stayed as they were.'):'Nothing was blank to fill, so nothing changed.')
+   +stripeNote);
+ }
+ if(!targets.length){
+  return ibLabelPhotoSay(door,'<b>This box is not in your list yet.</b> The label read '+readWhat+'. Nothing changed — add the case in <b>Box Label</b> first, and Buddy will know it from then on.');
+ }
+ const found='<b>Found it: '+esc(useLabelName(targets[0]))+'</b>'
+  +(targets[0].barcode?(' (item '+esc(String(targets[0].barcode).trim())+')'):'')
+  +' — '+targets.map(function(x){return (x.location?esc(x.location)+' — ':'')+'on hand '+Number(x.qty||0);}).join(' • ')+'.'+stripeNote;
+ if(door==='receive'){
+  if(targets.length>1)return ibLabelPhotoSay(door,found+' It is in more than one spot, so pick the right spot in the item list — Buddy will not guess. The quantity is still yours to type.');
+  const sel=document.getElementById('manualItem');
+  if(sel)sel.value=String(targets[0].id);
+  if(typeof updateManualConversion==='function')updateManualConversion();
+  return ibLabelPhotoSay(door,found+' Picked in the item list above — type the received quantity, then Add to Review like always.');
+ }
+ const searchId={inventory:'searchBox',quick:'quickSearch',monthly:'monthlySearch'}[door];
+ const box=document.getElementById(searchId);
+ if(box)box.value=String(targets[0].barcode||'').trim()||useLabelName(targets[0]);
+ if(door==='inventory'&&typeof render==='function')render();
+ if(door==='quick'&&typeof renderQuick==='function')renderQuick();
+ if(door==='monthly'&&typeof renderMonthlyFast==='function')renderMonthlyFast();
+ return ibLabelPhotoSay(door,found+(door==='monthly'?' Type its count below — the photo changed no count.':(door==='quick'?' Add or subtract below — the photo changed no count.':' It is the one showing below.')));
 }
 function scannerConfig(){
  return {
@@ -1110,15 +1351,18 @@ function typeBarcodeToUse(){
   const near=offerNearMatch(clean);
   if(near&&near!=='rescan'){ useItems(near.id); return; }
   if(near==='rescan'){ typeBarcodeToUse(); return; }
+  if(showUseUnknownStripes(clean))return;
   return alert(`No inventory item found with barcode ${clean}. Add this barcode to the item first.`);
  }
  useItems(found.id);
 }
 function startUseScanner(){
  if(typeof stopSessionBarcode==='function')stopSessionBarcode();
+ usePhotoGen++; usePhotoQueue=[]; usePhotoAt=-1; usePhotoBusy=false;
  useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
  scannerMode='use';
  const ulb=document.getElementById('useLabelPhotoBtn'); if(ulb)ulb.style.display='';
+ const ulb2=document.getElementById('useLabelLoadBtn'); if(ulb2)ulb2.style.display='';
  document.getElementById('scanner').classList.remove('hidden');
  document.getElementById('reader').innerHTML='';
  if(typeof Html5Qrcode==='undefined'){alert('Barcode scanner could not load. Please type the barcode manually.');return;}
@@ -1136,6 +1380,8 @@ function startUseScanner(){
 function startScanner(){
  if(typeof stopSessionBarcode==='function')stopSessionBarcode();
  scannerMode='inventory';
+ const lpt=document.getElementById('labelPhotoTakeBtn'); if(lpt)lpt.style.display='';
+ const lpl=document.getElementById('labelPhotoLoadBtn'); if(lpl)lpl.style.display='';
  document.getElementById('scanner').classList.remove('hidden');
  document.getElementById('reader').innerHTML='';
  if(typeof Html5Qrcode==='undefined'){alert('Barcode scanner could not load. You can still type the barcode.');return;}
@@ -1158,6 +1404,9 @@ function stopScanner(){
  const box=document.getElementById('scanner');
  box.classList.add('hidden');
  const ulb=document.getElementById('useLabelPhotoBtn'); if(ulb)ulb.style.display='none';
+ const ulb2=document.getElementById('useLabelLoadBtn'); if(ulb2)ulb2.style.display='none';
+ const lpt=document.getElementById('labelPhotoTakeBtn'); if(lpt)lpt.style.display='none';
+ const lpl=document.getElementById('labelPhotoLoadBtn'); if(lpl)lpl.style.display='none';
  const sc=scannerInstance; scannerInstance=null;
  if(sc){ try{ return Promise.resolve(sc.stop()).then(()=>{ try{ sc.clear(); }catch(e){} }).catch(()=>{}); }catch(e){} }
  return Promise.resolve();
@@ -1556,7 +1805,7 @@ function renderBoxLabelResult(info){
   }catch(e){}
  }
  let blNote='';
- if(info._stripesConflict)blNote='<div class="matchnote">🔴 <b>Careful — the item code and the stripes belong to different items.</b> Those stripes are saved on '+esc(info._stripesConflict.name)+(info._stripesConflict.code?(' (item '+esc(info._stripesConflict.code)+')'):'')+'. Fix the item code or the stripes number first — Buddy will not save or learn anything until they agree.</div>';
+ if(info._stripesChanging)blNote='<div class="matchnote">✓ <b>Item number matched.</b> The box stripes are different this time — box stripes can change, so Buddy will go by the item number and will not save these stripes on it. Just check the quantity and save like always.</div>';
  else if(info._stripesResolved&&!info.code)blNote='<div class="matchnote">✓ <b>Already in your list</b> — Buddy knows this box by its stripes, even with no item code.</div>';
  const blCanLearn=(typeof learnableStripes==='function')?learnableStripes(blKnownUpc):'';
  box.innerHTML='<div class="card" style="margin-top:10px"><b>Label details</b><p class="small">Check and fix anything the camera misread, then save.</p>'+boxLabelMatchNote(info)+blNote
@@ -1596,18 +1845,26 @@ function rememberBoxLabelStripesOnly(){
  const r=learnStripesForItems(targets,stripes,true);
  const who=reviewCleanName(targets[0].name||'that item');
  if(r.reason==='invalid')return alert('That does not look like a stripes barcode number (8 to 14 digits), so Buddy did not remember it. Nothing was changed.');
- if(r.reason==='conflict')return alert('Careful — those stripes already belong to '+reviewCleanName((r.owners[0]&&r.owners[0].name)||'a different item')+((r.owners[0]&&r.owners[0].barcode)?(' (item '+String(r.owners[0].barcode).trim()+')'):'')+', not '+who+'. Buddy did not change anything. Fix the item code or the stripes number, then try again.');
- if(r.reason==='different')return alert(who+' already has a different stripes number saved ('+r.different+'). Buddy will not quietly swap it — nothing was changed. If the saved one is really wrong, fix it on the item itself, or save this form and say yes when Buddy asks.');
+ // V28.51: differing stripes need NOTHING. The item number is what
+ // matters, box stripes can change per case/order, and Buddy never swaps
+ // a saved number or takes another item's. The form stays open to save.
+ if(r.reason==='conflict')return alert('Nothing needed — the item number is what matters. Those stripes are saved on '+reviewCleanName((r.owners[0]&&r.owners[0].name)||'a different item')+((r.owners[0]&&r.owners[0].barcode)?(' (item '+String(r.owners[0].barcode).trim()+')'):'')+', and box stripes can change, so Buddy will not save them on '+who+'. Nothing was changed — save the count like always.');
+ if(r.reason==='different')return alert('Nothing needed — '+who+' already has a different stripes number saved ('+r.different+'), and box stripes can change. The item number is what matters, so Buddy did not swap anything. Nothing was changed — save the count like always.');
  document.getElementById('boxLabelResult').innerHTML='';
  const still=(targets.length===1)?(' (still '+Number(targets[0].qty||0)+')'):'';
  document.getElementById('boxLabelStatus').textContent=r.changed.length
   ?('Remembered the stripes for '+who+' ✓ The count did not change'+still+'. Scan those stripes anywhere now and Buddy will know the box.')
   :('Buddy already knows those stripes for '+who+' ✓ The count did not change'+still+'.');
 }
-// READER-FIX note, kept and made explicit in v28.49: a corrected barcode
-// can still replace a stale one on Save, but Buddy ASKS first instead of
-// swapping it silently. Stripes that belong to a different saved item stop
-// the save cold, before any quantity moves.
+// V28.51: the printed item number is the identity on Save too. An exact
+// item code with differing stripes -- a different number saved, or these
+// stripes saved on another item -- saves the count normally, keeps every
+// saved stripes number exactly as it was, and asks nothing: distributor
+// sticker stripes change per case/order, so an ask (or a red stop) every
+// box is the bug Mary hit. The one stop left is a code that is NOT in the
+// list while the stripes are: that names no item honestly, and saving it
+// could only duplicate or steal. A saved stripes number that is really
+// wrong is fixed on the item itself, in Edit.
 function saveBoxLabelItem(){
  let name=document.getElementById('blName').value.trim();
  const code=document.getElementById('blCode').value.trim();
@@ -1619,7 +1876,7 @@ function saveBoxLabelItem(){
  const blLoc=document.getElementById('blLocation').value.trim();
  const exactRows=code?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
  const stripeRows=(blUpc&&typeof stripesSavedMatches==='function')?stripesSavedMatches(blUpc):[];
- if(code&&stripeRows.length&&!stripeRows.some(function(x){return exactRows.indexOf(x)>=0;})){
+ if(code&&!exactRows.length&&stripeRows.length){
   return alert('Careful — those stripes already belong to '+reviewCleanName(stripeRows[0].name||'a different item')+(stripeRows[0].barcode?(' (item '+String(stripeRows[0].barcode).trim()+')'):'')+', but the item code here is '+code+'. Buddy did not save or change anything. Fix the item code or the stripes number, then try again.');
  }
  // Exact code first, then the saved stripes (a blank code can never start
@@ -1628,15 +1885,11 @@ function saveBoxLabelItem(){
  if(!match&&name){ const nl=name.toLowerCase(); match=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;})||null; }
  if(!name&&match)name=reviewCleanName(match.name||'');
  if(!name)return alert('Please enter an item name.');
- let targets=[], replaceStripes='';
+ let targets=[], stripesChanging=false;
  if(match&&blUpc&&typeof learnableStripes==='function'&&learnableStripes(blUpc)){
   targets=exactRows.length?exactRows:(match.barcode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===String(match.barcode).trim();}):[match]);
   const check=stripesLearnCheck(targets,blUpc);
-  if(check.reason==='conflict')return alert('Careful — those stripes already belong to a different saved item. Buddy did not save or change anything. Fix the item code or the stripes number, then try again.');
-  if(check.reason==='different'){
-   if(!confirm(reviewCleanName(match.name||name)+' already has a different stripes number saved ('+check.different+'). Replace it with '+check.stripes+'?\n\nOK = Yes, replace it and save.\nCancel = Stop — nothing changes.'))return;
-   replaceStripes=check.stripes;
-  }
+  stripesChanging=(check.reason==='conflict'||check.reason==='different');   // ignored below: learning writes ready/known only
  }
  localStorage.setItem('ibBlLocation',blLoc);
  let matched=false, locClash='', learned=false;
@@ -1646,8 +1899,7 @@ function saveBoxLabelItem(){
   match.qty=Number(match.qty||0)+addQty;
   if(!match.packSize)match.packSize=Number(document.getElementById('blPack').value||0);
   if(!match.location&&blLoc)match.location=blLoc;
-  if(replaceStripes){ targets.forEach(function(x){x.upc=replaceStripes;}); learned=true; }
-  else if(targets.length)learned=learnStripesForItems(targets,blUpc,false).changed.length>0;
+  if(targets.length)learned=learnStripesForItems(targets,blUpc,false).changed.length>0;
   else if(blUpc&&!match.upc)match.upc=blUpc; // short/odd barcode-slot value: old backfill, never an overwrite
   if(blChem&&!match.chemical)match.chemical=true;
   matched=true;
@@ -1656,7 +1908,7 @@ function saveBoxLabelItem(){
  }
  persist();
  document.getElementById('boxLabelResult').innerHTML='';
- document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓'+(learned?' Stripes remembered too.':'')+' Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');
+ document.getElementById('boxLabelStatus').textContent=(matched?('Matched: '+match.name+' — added '+addQty+', now '+match.qty+' ✓'+(learned?' Stripes remembered too.':'')+(stripesChanging?' Box stripes were different this time, so Buddy went by the item number and did not change any stripes.':'')+' Ready for the next label.'):('Saved: '+name+' ✓ Ready for the next label.'))+(locClash?(' ⚠ Careful: '+match.name+' is marked as being in '+locClash+', but you just scanned it as '+blLoc+'.'):'');
  noteSessionScan(code||(match?String(match.barcode||'').trim():''));
  const fl=document.getElementById('fastLoad');
  if(fl&&fl.checked){fastLoadNext();}
@@ -2477,7 +2729,7 @@ function populateManualItemSelect(){
  try{items=JSON.parse(localStorage.getItem('inventoryBuddyV2')||'[]')}catch(e){items=[]}
  const current=sel.value;
  const rows=Array.isArray(items)?items:[];
- sel.innerHTML='<option value="">Choose an existing item...</option>'+rows.map(i=>'<option value="'+esc(i.id)+'">'+esc(i.name)+(i.barcode?' • '+esc(i.barcode):'')+' • '+esc(i.unit||'')+(Number(i.packSize)>0?' • '+esc(i.packSize)+'/pkg':'')+'</option>').join('');
+ sel.innerHTML='<option value="">Choose an existing item...</option>'+rows.map(i=>'<option value="'+esc(i.id)+'">'+esc(i.name)+(i.barcode?' • '+esc(i.barcode):'')+(i.location?' • '+esc(i.location):'')+' • '+esc(i.unit||'')+(Number(i.packSize)>0?' • '+esc(i.packSize)+'/pkg':'')+'</option>').join('');
  if(current && rows.some(i=>String(i.id)===String(current))) sel.value=current;
  const chosen=rows.find(i=>String(i.id)===String(sel.value));
  const ru=document.getElementById('manualReceiptUnit'); if(ru && chosen) ru.value=chosen.unit||'units';
@@ -2802,7 +3054,7 @@ function buddyPeekAllows(id){return !buddyPeekMode||BUDDY_PEEK_SCREENS.indexOf(i
 function applyBuddyPeekMode(on){buddyPeekMode=!!on;document.body.classList.toggle('peek-mode',buddyPeekMode);const b=document.getElementById('peekBanner');if(b)b.classList.toggle('hidden',!buddyPeekMode);}
 const showBeforePeekLimit=show;
 show=function(id){return showBeforePeekLimit(buddyPeekAllows(id)?id:'inventory');};
-['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','takeUseLabelPhoto','readUseLabelPhoto','rememberUseLabel','showUseUnknownStripes','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
+['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','takeUseLabelPhoto','readUseLabelPhoto','loadUseLabelPhotos','readUseLabelPhotos','skipUseLabelPhoto','stopUseLabelPhotos','retryUseLabelPhoto','rememberUseLabel','takeLabelPhotoFor','loadLabelPhotoFor','readLabelPhotoFor','scannerWholeLabelPhoto','ibLabelPhotoEditFound','showUseUnknownStripes','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
 const cloudSignOutBeforePeekLimit=cloudSignOut;
 cloudSignOut=async function(){const r=await cloudSignOutBeforePeekLimit();applyBuddyPeekMode(false);return r;};
 /* peek-gate-end */
@@ -3215,6 +3467,7 @@ function scanInListTag(code){
 // one-off doors never auto-open a camera.
 let ibCamAuto={bulk:false,eom:false,receive:false};
 let ibCamSeen=new WeakSet();
+let ibCamSeenKeys={};   // V28.51: the same photo file picked again is still the same photo
 let ibPhotoQueue=[], ibPhotoCurrent=null, ibPhotoBusy=false;
 function ibCamInputId(mode){ return mode==='bulk'?'bulkCameraInput':(mode==='eom'?'eomCameraInput':'receiveCameraInput'); }
 function ibCamStatusEl(mode){ return document.getElementById(mode==='bulk'?'bulkStatus':(mode==='eom'?'eomStatus':'receiveStatus')); }
@@ -3251,14 +3504,44 @@ function ibCamTakePhoto(event,mode){
   const isCamera=inp.id===ibCamInputId(mode);
   inp.value='';
   if(!file){ if(isCamera)ibCamAuto[mode]=false; return null; }
-  if(ibCamSeen.has(file))return null; // the same file never reads twice
-  ibCamSeen.add(file);
+  const seenKey=(typeof ibPhotoKey==='function')?ibPhotoKey(file):'';
+  if(ibCamSeen.has(file)||(seenKey&&ibCamSeenKeys[seenKey]))return null; // the same file never reads twice
+  ibCamSeen.add(file); if(seenKey)ibCamSeenKeys[seenKey]=1;
   if(!scanSession||scanSession.mode!==mode)return null;
   const job={mode:mode,file:file,session:scanSession,location:(mode==='bulk'?bulkCurrentLoc():'')};
   // THE reopen: synchronous, before any reading, only for the camera door
   // in a back-to-back run the user has not ended.
   if(isCamera&&ibCamAuto[mode]){ try{ inp.click(); }catch(e){} }
   return job;
+}
+function sessionLoadPhotos(mode){
+  // V28.51: photos already on the phone, several at once, for Bulk and
+  // End of Month -- in the panel and right under the live camera. The
+  // stripes scanner is told to stop and the picker is clicked in this
+  // same tap, never after an await.
+  if(!scanSession||scanSession.mode!==mode)return;
+  if(typeof stopSessionBarcode==='function')stopSessionBarcode();
+  const inp=document.getElementById(mode==='bulk'?'bulkUploadInput':'eomUploadInput');
+  if(inp){ inp.value=''; inp.click(); }
+}
+function ibQueueScanPhotos(event,mode){
+  // Camera: the v28.45 snap-and-move-on path, untouched. Loaded photos:
+  // every file picked joins the same one line, in pick order, with the
+  // spot picked when they were chosen -- an unread one still lands as
+  // its red box, and the same photo file never counts twice.
+  const inp=event.target;
+  if(inp.id===ibCamInputId(mode)){ ibQueueScanPhoto(ibCamTakePhoto(event,mode)); return; }
+  const files=Array.prototype.slice.call(inp.files||[]);
+  inp.value='';
+  if(!files.length||!scanSession||scanSession.mode!==mode)return;   // Cancel in the picker: nothing lost
+  let dup=0;
+  files.forEach(function(f){
+    const key=(typeof ibPhotoKey==='function')?ibPhotoKey(f):'';
+    if(ibCamSeen.has(f)||(key&&ibCamSeenKeys[key])){ dup++; return; }
+    ibCamSeen.add(f); if(key)ibCamSeenKeys[key]=1;
+    ibQueueScanPhoto({mode:mode,file:f,session:scanSession,location:(mode==='bulk'?bulkCurrentLoc():'')});
+  });
+  if(dup){ const st=ibCamStatusEl(mode); if(st)st.textContent=dup+' photo'+(dup===1?' was':'s were')+' the same file Buddy already had in this run, so '+(dup===1?'it was':'they were')+' skipped — nothing counts twice. The rest are reading in order.'; }
 }
 function ibQueueScanPhoto(job){
   if(!job)return;
@@ -3552,30 +3835,46 @@ function safeNewStripes(raw,base){
 }
 function resolveLabelStripes(info){
   // The single label form, before it is drawn (photo, live box scan, Fast
-  // Add): saved stripes -- in the stripes field, or a long number read as
-  // the code, or a code the reader got wrong -- resolve to the saved item's
-  // real code, name and (when the read has none) pack, the same way
-  // scanSessionAdd already did for Bulk / End of Month. A DIFFERENT exact
-  // saved code is never overridden: the form flags the clash instead.
-  // Unknown stripes duplicated into the code box leave the code blank.
+  // Add, whole-label Use): saved stripes -- in the stripes field, or a
+  // long number read as the code, or a code the reader got wrong --
+  // resolve to the saved item's real code, name and (when the read has
+  // none) pack, the same way scanSessionAdd already did for Bulk / End
+  // of Month. Unknown stripes duplicated into the code box leave the
+  // code blank.
+  // V28.51: an EXACT saved item code always wins. Distributor sticker
+  // stripes change per case/order, so stripes that differ from the saved
+  // ones -- or are saved on a different item -- are ignored for identity
+  // and only mark a plain note (_stripesChanging). They are never a red
+  // clash, never override the printed number, and the learning helper
+  // still refuses to write them.
   info=info||{};
-  delete info._stripesConflict; delete info._stripesResolved;
+  delete info._stripesConflict; delete info._stripesResolved; delete info._stripesChanging;
   let code=String(info.code||'').trim(), upc=String(info.upc||'').trim();
   const exact=code?(items||[]).filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
-  let hit=upc?stripesMatch(upc):{items:[],upc:''};
-  if(!hit.items.length&&code&&(stripesCodeShape(code)||!exact.length))hit=stripesMatch(code);
-  if(hit.items.length){
-    if(exact.length&&!hit.items.some(function(x){return exact.indexOf(x)>=0;})){
-      info._stripesConflict={name:(typeof reviewCleanName==='function'?reviewCleanName(hit.items[0].name||''):String(hit.items[0].name||'')),code:String(hit.items[0].barcode||'').trim()};
-      info.codeWarn=true;
-    }else{
-      const r=hit.items[0];
-      code=String(r.barcode||'').trim(); upc=hit.upc||upc;
+  if(exact.length){
+    const hit=upc?stripesMatch(upc):(stripesCodeShape(code)?stripesMatch(code):{items:[],upc:''});
+    if(hit.items.some(function(x){return exact.indexOf(x)>=0;})){
+      const r=exact[0];
+      upc=hit.upc||upc;
       if(r.name)info.description=(typeof reviewCleanName==='function'?reviewCleanName(r.name):String(r.name));
       if(!info.packSize)info.packSize=Number(r.packSize||0);
       info.codeWarn=false; info.nameWarn=false; info._stripesResolved=true;
+    }else if(learnableStripes(upc)){
+      const check=stripesLearnCheck(exact,upc);
+      if(check.reason==='conflict'||check.reason==='different')info._stripesChanging=true;
     }
-  }else if(code&&upc&&!exact.length&&learnableStripes(code)&&learnableStripes(upc)&&stripesCanon(code)===stripesCanon(upc)){
+    info.code=code; info.upc=upc;
+    return info;
+  }
+  let hit=upc?stripesMatch(upc):{items:[],upc:''};
+  if(!hit.items.length&&code)hit=stripesMatch(code);
+  if(hit.items.length){
+    const r=hit.items[0];
+    code=String(r.barcode||'').trim(); upc=hit.upc||upc;
+    if(r.name)info.description=(typeof reviewCleanName==='function'?reviewCleanName(r.name):String(r.name));
+    if(!info.packSize)info.packSize=Number(r.packSize||0);
+    info.codeWarn=false; info.nameWarn=false; info._stripesResolved=true;
+  }else if(code&&upc&&learnableStripes(code)&&learnableStripes(upc)&&stripesCanon(code)===stripesCanon(upc)){
     code=''; info.codeWarn=false;
   }
   info.code=code; info.upc=upc;
@@ -3649,8 +3948,15 @@ function bulkSameItem(code,name,xCode,xName){
   return !!(n&&xn&&n===xn);
 }
 function bulkSavedMatches(e){
+  // V28.51: an exact item code is the whole identity -- only its own
+  // rows, never the item a differing stripes number happens to be saved
+  // on, and never a name-alike. Without an exact code, the old name +
+  // saved-stripes matching stands.
+  const c=String((e&&e.code)||'').trim();
+  const exact=c?(items||[]).filter(function(x){ return x.barcode&&String(x.barcode).trim()===c; }):[];
+  if(exact.length)return exact;
   const out=(items||[]).filter(function(x){ return bulkSameItem(e.code,e.name,x.barcode,x.name); });
-  if(!bulkStripesConflict(e))entryStripesMatches(e).forEach(function(x){ if(out.indexOf(x)<0)out.push(x); });
+  entryStripesMatches(e).forEach(function(x){ if(out.indexOf(x)<0)out.push(x); });
   return out;
 }
 function bulkEntryFlags(e){
@@ -3663,9 +3969,12 @@ function bulkEntryFlags(e){
   if(e.report){ if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'}); return flags; }
   if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'});
   else if(e.nameWarn&&!saved.length)flags.push({kind:'CHECK NAME',text:'check the name'});
-  const stripes=entryStripesMatches(e);
-  if(bulkStripesConflict(e))flags.push({kind:'CHECK CODE',text:'check code — the stripes barcode matches a different item'});
-  else if((!String(e.code||'').trim()||e.codeWarn===true||/^\d{8,}$/.test(String(e.code||'').trim()))&&!saved.length)flags.push({kind:'CHECK CODE',text:'check code'});
+  // V28.51: differing stripes are never a flag. With an exact item code
+  // they are not even looked at here (bulkStripesConflict can still SEE
+  // the difference; nothing red or blocking hangs off it anymore).
+  const exactCode=!!(String(e.code||'').trim()&&saved.some(function(x){ return String(x.barcode||'').trim()===String(e.code).trim(); }));
+  const stripes=exactCode?[]:entryStripesMatches(e);
+  if((!String(e.code||'').trim()||e.codeWarn===true||/^\d{8,}$/.test(String(e.code||'').trim()))&&!saved.length)flags.push({kind:'CHECK CODE',text:'check code'});
   else if(!stripes.length&&String(e.code||'').trim()&&saved.length&&!saved.some(function(x){return String(x.barcode||'').trim()===String(e.code).trim();})&&saved.some(function(x){return String(x.barcode||'').trim();}))flags.push({kind:'CHECK CODE',text:'check code — name matches, code does not'});
   const others=[];
   function addLoc(L){ L=String(L||'').trim(); if(L&&(!loc||L.toLowerCase()!==loc.toLowerCase())&&!others.some(function(o){return o.toLowerCase()===L.toLowerCase();}))others.push(L); }
@@ -3711,15 +4020,26 @@ function scanSessionAdd(info){
   if(!code&&!upc&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return null;
   // V28.47: a photo's stripes number (info.upc), or a long stripes number
   // read as the code, resolves to the saved item it belongs to — its real
-  // item code, name and pack — unless the code is a DIFFERENT saved item,
-  // which is never silently overridden (that row flags instead).
+  // item code, name and pack. V28.51: an EXACT saved item code always
+  // wins first. Distributor sticker stripes change per case/order, so a
+  // differing number (or one saved on another item) never overrides the
+  // printed number, never warns and never flags; the row keeps the
+  // stripes it read where she can see them, and the learning helper
+  // refuses to write anything but ready/known stripes on the save.
   let resolved=null;
-  let hit=upc?stripesMatch(upc):{items:[],upc:''};
-  if(!hit.items.length&&code&&(stripesCodeShape(code)||!(items||[]).some(function(x){ return x.barcode&&String(x.barcode).trim()===code; })))hit=stripesMatch(code);
-  if(hit.items.length){
-    const exact=code?(items||[]).filter(function(x){ return x.barcode&&String(x.barcode).trim()===code; }):[];
-    if(exact.length&&!hit.items.some(function(x){ return exact.indexOf(x)>=0; }))codeWarn=true;
-    else{
+  const exactRows=code?(items||[]).filter(function(x){ return x.barcode&&String(x.barcode).trim()===code; }):[];
+  if(exactRows.length){
+    const hit=upc?stripesMatch(upc):(stripesCodeShape(code)?stripesMatch(code):{items:[],upc:''});
+    if(hit.items.some(function(x){ return exactRows.indexOf(x)>=0; })){
+      resolved=exactRows[0];
+      upc=hit.upc||upc;
+      codeWarn=false; nameWarn=false;
+      if(!packSize)packSize=Number(resolved.packSize||0);
+    }
+  }else{
+    let hit=upc?stripesMatch(upc):{items:[],upc:''};
+    if(!hit.items.length&&code)hit=stripesMatch(code);
+    if(hit.items.length){
       resolved=hit.items[0];
       code=String(resolved.barcode||'').trim();
       upc=hit.upc||upc;
@@ -3741,7 +4061,7 @@ function scanSessionAdd(info){
   const ex=s.entries.find(function(e){return ((code&&e.code===code)||(!code&&upc&&e.upc&&(e.upc===upc||(stripesDigits(upc).length>=8&&stripesCanon(e.upc)===stripesCanon(upc)))))&&(!isBulk||String(e.location||'').trim().toLowerCase()===loc.toLowerCase());});
   let entry;
   if(ex){ entry=ex; ex.count++; if(!codeWarn&&(info.codeWarn===false||resolved)){ex.warn=false;ex.codeWarn=false;} if(resolved&&name){ex.name=name;ex.nameWarn=false;} else if(!ex.name&&name){ex.name=name;ex.nameWarn=nameWarn;} else if(name&&!nameWarn)ex.nameWarn=false; if(!ex.packSize&&packSize)ex.packSize=packSize; if(!ex.upc&&upc)ex.upc=upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name,upc); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
-  else { entry={code:code,name:name,packSize:packSize||0,packText:info.packText||'',count:1,upc:upc||'',warn:codeWarn||(!resolved&&(code===''||!/^\d{6}$/.test(code))),nameWarn:nameWarn,codeWarn:codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name,upc); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
+  else { entry={code:code,name:name,packSize:packSize||0,packText:info.packText||'',count:1,upc:upc||'',warn:codeWarn||(!resolved&&!exactRows.length&&(code===''||!/^\d{6}$/.test(code))),nameWarn:nameWarn,codeWarn:codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name,upc); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
   if(isBulk&&bulkEntryFlags(entry).length)bulkDoubleBeep();
   return entry;
 }
@@ -3847,7 +4167,7 @@ function readBulkLabel(event){
   // V28.45: take the photo, bring the camera straight back (inside
   // ibCamTakePhoto, synchronously), then read in line. Uploads queue too,
   // so order never scrambles, but they never open the camera.
-  ibQueueScanPhoto(ibCamTakePhoto(event,'bulk'));
+  ibQueueScanPhotos(event,'bulk');
 }
 function finishBulkScan(){
   if(ibCamStillReading('bulk'))return;
@@ -3923,7 +4243,7 @@ function startEom(){
   renderScanSession();
 }
 function readEomLabel(event){
-  ibQueueScanPhoto(ibCamTakePhoto(event,'eom'));
+  ibQueueScanPhotos(event,'eom');
 }
 // ── V28.46 (Mary, Dec 16): end of month saves FIRST, red second check
 // after. "Flag red what was not scanned at end of month, not stop save,
@@ -4078,15 +4398,24 @@ function eomRedCheckHTML(s){
       +'<table class="pullsheet-table" style="margin-top:8px"><tr><th>Not scanned</th><th>Old count</th></tr>'
       +red.map(function(r){ return '<tr><td>'+esc(r.name)+(!r.code?' <span class="small">(no code in Buddy, so a scan cannot find it — check this one by eye)</span>':'')+(loc?'':' <span class="small">('+esc(r.loc||'no location')+')</span>')+'</td><td>'+r.buddy+' '+esc(r.unit||'')+'</td></tr>'; }).join('')
       +'</table></div>'
-      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="eomScanMore()">👀 Go Check / Scan More</button> <button type="button" class="danger" onclick="eomZeroRed()">Yes — Set the Red Ones to 0</button> <button type="button" class="secondary" onclick="eomLeaveRed()">Leave Them As They Are</button></div>'
+      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="eomScanMore()">👀 Go Check / Scan More</button>'+eomPhotoButtonsHTML()+' <button type="button" class="danger" onclick="eomZeroRed()">Yes — Set the Red Ones to 0</button> <button type="button" class="secondary" onclick="eomLeaveRed()">Leave Them As They Are</button></div>'
       +'<p class="small" style="margin-top:8px">Do this second check before you close Buddy. If you close it first, the scanned counts stay saved and the red ones stay at their old count — Buddy just will not remember this red list.</p>';
   }else{
     h+='<p class="small" style="margin-top:6px"><b>Nothing red.</b> Everything'+(loc?(' in '+esc(loc)):'')+' with a count was scanned'+(rows.some(function(r){return r.state==='split';})?', apart from the two-spot things below that Buddy leaves as they were':'')+'.</p>'
-      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button></div>';
+      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button>'+eomPhotoButtonsHTML()+'</div>';
   }
   h+=eomSplitHTML(rows)+eomAlreadyZeroHTML(rows)+eomCodelessHTML(s);
   h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button></div></div>';
   return h;
+}
+function eomPhotoMore(load){
+  const s=scanSession; if(!s||s.mode!=='eom')return;
+  eomScanMore();
+  if(load)sessionLoadPhotos('eom'); else ibCamStart('eom');
+}
+function eomPhotoButtonsHTML(){
+  return ' <button type="button" class="primary" onclick="eomPhotoMore(false)">📷 Take Photo — snap and move on</button>'
+    +' <button type="button" class="primary" onclick="eomPhotoMore(true)">🖼️ Load Photos</button>';
 }
 function eomScanMore(){
   const s=scanSession; if(!s||s.mode!=='eom')return;
@@ -4118,7 +4447,7 @@ function eomLeaveRed(){
 function eomDoneHTML(s,line){
   return '<div class="card" style="margin-top:10px">'+line+'<p class="small" style="margin-top:6px">The scanned counts were saved first. Now build the pull sheet below if you need the sheet to turn in.</p>'
     +eomSplitHTML(s.report||[])+eomAlreadyZeroHTML(s.report||[])+eomCodelessHTML(s)
-    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button> <button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button></div></div>';
+    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button> <button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button>'+eomPhotoButtonsHTML()+'</div></div>';
 }
 function buildPullSheet(){
   const s=scanSession; if(!s||!s.report)return;
@@ -4311,6 +4640,8 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
   window.startBoxLabelScanner=function(){
     if(typeof stopSessionBarcode==='function')stopSessionBarcode();
     scannerMode='boxlabel';
+    var lpt=document.getElementById('labelPhotoTakeBtn'); if(lpt)lpt.style.display='';
+    var lpl=document.getElementById('labelPhotoLoadBtn'); if(lpl)lpl.style.display='';
     document.getElementById('scanner').classList.remove('hidden');
     document.getElementById('reader').innerHTML='';
     if(typeof Html5Qrcode==='undefined'){ alert('Barcode scanner could not load. Take Photo still works.'); return; }
@@ -4428,18 +4759,27 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       try{
         info=await fastScanPhoto(list[i],status);
         if(info&&(info.code||info.description||info.upc)){ info.deferLocation=true; scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
-        else missed++;
-      }catch(e){ missed++; }
+        else { missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true}); }
+      }catch(e){ missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true}); }
       renderScanSession();
     }
     if(status) status.textContent='Photo pile done: read '+read+' of '+list.length+' photos.'
       +(read?(' ('+visionReads+' with the new reader, '+(read-visionReads)+' with the basic reader.)'):'')
-      +(missed?(' '+missed+' photo'+(missed===1?'':'s')+' did not show a label I could read, so those cases are NOT in the list — retake those closer, or add them by hand.'):'')
+      +(missed?(' '+missed+' photo'+(missed===1?'':'s')+' did not show a label I could read — '+(missed===1?'it is the red row':'they are the red rows')+' in the list, so nothing went missing. Type the code and name in, or retake those closer.'):'')
       +' Check the list, fix any names, set the location above, then tap File All These Cases.';
     var bp=document.getElementById('bulkPanel');
     if(bp&&bp.scrollIntoView) bp.scrollIntoView({block:'start'});
     if(flStatus) flStatus.textContent='';
     }catch(err){ if(flStatus) flStatus.textContent=''; alert('First Load hit a snag: '+((err&&err.message)?err.message:err)); }
+  };
+
+  window.firstLoadTakePhoto=function(){
+    // V28.51: First Load had the pile but no camera. This is the Bulk
+    // snap-and-move-on line itself -- camera keeps coming back, photos
+    // read in order, an unread one is its red box -- started right here.
+    if(typeof scanSession!=='undefined'&&scanSession&&scanSession.mode==='eom'){ alert('Finish or cancel the End of Month count first, then take your photos.'); return; }
+    if(!scanSession||scanSession.mode!=='bulk'){ startBulkScan(); }
+    ibCamStart('bulk');
   };
 
   // Add the First Load button + multi-photo picker under Bulk Scan.
@@ -4455,7 +4795,8 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       +'2) <b>Then walk your shelves with End of Month count</b> and scan each box — Buddy updates the counts on the list it is already holding.<br>'
       +'3) <b>Done — you are ready.</b> No counting to get started: your last count already did that work. When month-end comes, this list is your head start — that is where the big time-saver is.</p>'
       +'<p class="small" style="margin-top:6px"><b>New stock between counts?</b> That is what label photos are for. Snap a photo of each new case label, then pick ALL the photos here at once. Buddy reads every label, lines the cases up in the Bulk Scan list above, and tells you straight if a photo could not be read.</p>'
-      +'<button type="button" class="secondary" onclick="document.getElementById(\'firstLoadInput\').click()">🖼️ First Load — a Pile of Label Photos at Once</button>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" class="primary" onclick="firstLoadTakePhoto()">📷 Take Photo — snap and move on</button>'
+      +'<button type="button" class="primary" onclick="document.getElementById(\'firstLoadInput\').click()">🖼️ Load Photos — a Pile of Labels at Once</button></div>'
       +'<input id="firstLoadInput" type="file" accept="image/*" multiple class="hidden" onchange="startFirstLoadPhotos(event)"><div id="firstLoadStatus" class="small" style="margin-top:6px"></div>';
     bp.parentElement.appendChild(div);
   }
@@ -4951,7 +5292,9 @@ function extractReportRows(text){
     div.style.marginTop='14px'; div.style.borderTop='1px solid #eee'; div.style.paddingTop='12px';
     div.innerHTML='<h3 style="margin:4px 0">📄 Load from a count report</h3>'
       +'<p class="small" style="margin-top:4px">At a computer works best. Download the report from your supplier, or photograph the pages, and Buddy will build the list — you check it before anything saves.</p>'
-      +'<button type="button" class="secondary" onclick="document.getElementById(\'reportLoadInput\').click()">📄 Pick report pages or a PDF</button>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" class="primary" onclick="document.getElementById(\'reportCameraInput\').click()">📷 Take Photo of a Report Page</button>'
+      +'<button type="button" class="primary" onclick="document.getElementById(\'reportLoadInput\').click()">🖼️ Load Report Photos or a PDF — several at once</button></div>'
+      +'<input id="reportCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="startReportLoad(event)">'
       +'<input id="reportLoadInput" type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" onchange="startReportLoad(event)">'
       +'<div id="reportLoadStatus" class="small" style="margin-top:6px"></div>';
     if(host&&host.nextSibling)parent.insertBefore(div,host.nextSibling);
@@ -5250,7 +5593,7 @@ function guideParseCSV(text){
     div.id='guideLoadBox';
     div.style.marginTop='14px'; div.style.borderTop='1px solid #eee'; div.style.paddingTop='12px';
     div.innerHTML='<h3 style="margin:4px 0">📗 Load from a price-list spreadsheet</h3>'
-      +'<p class="small" style="margin-top:4px">For an inventory guide or price list your office keeps in Excel. Buddy reads the columns — item, item #, price, count — into the list below; you check every line before anything saves. Barcodes are not in these files: Buddy learns each one the first time you scan that box.</p>'
+      +'<p class="small" style="margin-top:4px">For an inventory guide or price list your office keeps in Excel. Buddy reads the columns — item, item #, price, count — into the list below; you check every line before anything saves. Barcodes are not in these files: Buddy learns each one the first time you scan that box. Paper list instead of a file? Use <b>Load from a count report</b> right above — Take Photo or Load Photos there.</p>'
       +'<button type="button" class="secondary" onclick="document.getElementById(\'guideLoadInput\').click()">📗 Pick a spreadsheet (.xlsx or .csv)</button>'
       +'<input id="guideLoadInput" type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" class="hidden" onchange="startGuideLoad(event)">'
       +'<div id="guideSheetBox" style="margin-top:6px"></div>'

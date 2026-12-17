@@ -284,12 +284,15 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" id="torchBtn" class="secondary" type="button" onclick="toggleTorch()">🔦 Flashlight Off</button>
 <button type="button" class="secondary" type="button" onclick="switchCamera()">🔄 Switch Camera</button>
 <button type="button" class="secondary" onclick="captureBarcodePhoto()">📸 Take a Photo Instead</button>
+<button type="button" class="primary" id="useLabelPhotoBtn" style="display:none" onclick="takeUseLabelPhoto()">📷 Take Photo of Whole Label</button>
 </div>
 <p id="torchStatus" class="small" style="text-align:center">If your phone supports flashlight control, turn it on for shiny or dark packages.</p>
 <button type="button" class="danger" onclick="stopScanner()">Close Scanner</button>
 <input type="file" id="barcodePhotoInput" accept="image/*" capture="environment" style="display:none" onchange="readBarcodePhoto(event)">
+<input type="file" id="useLabelCameraInput" accept="image/*" capture="environment" style="display:none" onchange="readUseLabelPhoto(event)">
 <div id="barcodeFileReader" style="position:absolute;left:-9999px;top:0;width:320px;height:240px;overflow:hidden"></div>
 </div>
+<div id="useLabelPanel" class="no-print"></div>
 <section id="inventory" class="card hidden"><h2>📋 My Inventory</h2><p class="small no-print">Use <b>🧮 Use Items</b> when you open a package and use individual items. Inventory Buddy keeps the remaining amount as a package fraction and also shows the estimated individual units left.</p><div class="no-print" style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="primary" onclick="startUseScanner()">📷 Scan Barcode to Use</button><button type="button" class="secondary" onclick="typeBarcodeToUse()">⌨️ Type Barcode to Use</button></div>
 <label>Search inventory</label><input id="searchBox" placeholder="Search by name, number, or location..." oninput="render()">
 <div id="inventoryList"></div></section>
@@ -329,10 +332,10 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="eomStatus" class="small" style="margin-top:8px"></div>
 <div id="eomScanList" style="margin-top:8px"></div>
 <p class="small" id="eomTally" style="margin-top:8px"></p>
-<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('eomUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
-<p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Scan Next Case over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader. When you are finished, tap <b>Cancel</b> in the camera and you are back here (or tap Done Scanning Photos). If your phone will not reopen the camera by itself, Scan Next Case still works like always.</p>
+<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Take Photo — snap and move on</button> <button type="button" class="secondary" onclick="document.getElementById('eomUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
+<p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader. When you are finished, tap <b>Cancel</b> in the camera and you are back here (or tap Done Scanning Photos). If your phone will not reopen the camera by itself, Take Photo still works like always.</p>
 <input id="eomCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readEomLabel(event)" oncancel="ibCamCancelled('eom')">
-<input id="eomUploadInput" type="file" accept="image/*" class="hidden" onchange="readEomLabel(event)"><div id="eomReader" style="width:100%;max-width:500px;margin:10px auto"></div><div class="row" id="eomReaderStop" style="display:none;justify-content:center;margin-top:6px"><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div>
+<input id="eomUploadInput" type="file" accept="image/*" class="hidden" onchange="readEomLabel(event)"><div id="eomReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="eomReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="eomReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('eom')">📷 Take Photo — snap and move on</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div>
 <div class="row no-print" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishEom()">✅ Finish &amp; Compare</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Count</button></div>
 </div>
 <div id="eomReport" style="margin-top:12px"></div>
@@ -393,7 +396,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="receiveResults" style="margin-top:12px"></div>
 </section>
 
-<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="secondary" onclick="document.getElementById('boxLabelUploadInput').click()">⬆️ Upload Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Upload Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('bulk')">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('bulkUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('bulk')">⏹ Done Scanning Photos</button></div> <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Scan Next Case over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader, and a photo it cannot read still lands as a red box so nothing goes missing. Finished, or need to change the location? Tap <b>Cancel</b> in the camera and you are back here — change the location, then tap Scan Next Case once and it keeps coming back again. If your phone will not reopen the camera by itself, Scan Next Case still works like always.</p> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)" oncancel="ibCamCancelled('bulk')"> <input id="bulkUploadInput" type="file" accept="image/*" class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;margin-top:6px"><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
+<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="secondary" onclick="document.getElementById('boxLabelUploadInput').click()">⬆️ Upload Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Upload Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('bulk')">📷 Take Photo — snap and move on</button> <button type="button" class="secondary" onclick="document.getElementById('bulkUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('bulk')">⏹ Done Scanning Photos</button></div> <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader, and a photo it cannot read still lands as a red box so nothing goes missing. Finished, or need to change the location? Tap <b>Cancel</b> in the camera and you are back here — change the location, then tap Take Photo once and it keeps coming back again. If your phone will not reopen the camera by itself, Take Photo still works like always.</p> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)" oncancel="ibCamCancelled('bulk')"> <input id="bulkUploadInput" type="file" accept="image/*" class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div id="bulkReaderStatus" class="small" style="text-align:center;margin-top:6px;font-weight:bold"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="primary" onclick="sessionTakePhoto('bulk')">📷 Take Photo — snap and move on</button><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
 <h2>📋 Order History</h2>
 <p class="small">See what you marked as ordered and when.</p>
 <div id="orderHistoryList"></div>
@@ -428,7 +431,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.49</div>
+<div class="card small no-print">Version 28.50</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -928,6 +931,7 @@ function onScanSuccess(decodedText){
      const near=offerNearMatch(code);
      if(near&&near!=='rescan'){ useItems(near.id); return; }
      if(near==='rescan'){ startUseScanner(); return; }
+     if(showUseUnknownStripes(code))return;
      alert(`No inventory item found with barcode ${code}. Add this barcode to the item first.`);
      return;
    }
@@ -948,6 +952,141 @@ function onScanSuccess(decodedText){
  show('add');
  const numEl=document.getElementById('barcode');
  if(numEl)numEl.focus();
+}
+// V28.50 (Mary, Dec 17): Scan Barcode to Use gets the whole-label photo
+// right there. The old photo button in this scanner only decoded the
+// stripes again, and stripes Buddy did not know ended in a dead alert --
+// "add this barcode to the item first", somewhere else. Now the scanned
+// stripes are KEPT, one photo of the whole label goes through the same
+// label reader Box Label and Bulk already use, and the saved item it
+// finds comes back for a look before anything is remembered. Nothing
+// here changes a count: remembering stripes never does (the v28.49
+// rules, unchanged), and a count only moves if she then taps a Use
+// button and answers the usual Use prompt. Stripes that belong to a
+// different saved item, a different number already saved, or a photo
+// whose stripes disagree with the ones just scanned are refused whole.
+// A box that is not in the list at all is said plainly -- this door
+// never invents an item and never touches a count for one.
+let useLabelStripes='', useLabelTargets=[], useLabelRead=null;
+function useLabelName(x){ return (typeof reviewCleanName==='function')?reviewCleanName((x&&x.name)||''):String((x&&x.name)||''); }
+function useLabelPanel(){ return document.getElementById('useLabelPanel'); }
+function useLabelSay(html){
+ const p=useLabelPanel(); if(!p)return false;
+ p.innerHTML=html?('<div class="card" style="margin-top:10px">'+html+'</div>'):'';
+ if(html&&p.scrollIntoView)p.scrollIntoView({block:'start'});
+ return true;
+}
+function useLabelButtons(retake){
+ return '<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">'
+  +(retake?'<button type="button" class="primary" onclick="takeUseLabelPhoto()">📷 Take Photo of Whole Label</button>':'')
+  +'<button type="button" class="secondary" onclick="closeUseLabelPanel()">Close</button></div>';
+}
+function closeUseLabelPanel(){ useLabelStripes=''; useLabelTargets=[]; useLabelRead=null; useLabelSay(''); }
+function showUseUnknownStripes(code){
+ const raw=String(code||'').trim();
+ useLabelStripes=(typeof learnableStripes==='function')?learnableStripes(raw):'';
+ useLabelTargets=[]; useLabelRead=null;
+ return useLabelSay('<b>Buddy does not know this barcode yet</b>'
+  +'<p class="small">Barcode <b>'+esc(raw)+'</b> is not saved on any item, so nothing was used and no count changed. '
+  +(useLabelStripes?'Buddy is holding on to those stripes. ':'')
+  +'Snap a photo of the <b>whole label</b> right here and Buddy will read the item number and name off it — you get a look before anything is remembered.</p>'
+  +useLabelButtons(true)
+  +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><button type="button" class="secondary" onclick="closeUseLabelPanel();startUseScanner()">🔫 Scan the stripes again</button></div>');
+}
+function takeUseLabelPhoto(){
+ // Same tap, start to finish: the live stripes scanner is told to stop
+ // (its stop finishes whenever the phone finishes it) and the camera box
+ // is clicked right here, synchronously -- never after an await, when
+ // the tap that allowed it is gone and a phone can refuse silently.
+ stopScanner();
+ const inp=document.getElementById('useLabelCameraInput');
+ if(inp){ inp.value=''; inp.click(); }
+}
+async function readUseLabelPhoto(event){
+ const file=event.target.files&&event.target.files[0];
+ event.target.value='';
+ if(!file)return;   // Cancel in the camera: right back here, nothing lost
+ const p=useLabelPanel(); if(!p)return;
+ p.innerHTML='<div class="card" style="margin-top:10px" id="useLabelStatus">Reading the whole label…</div>';
+ let info=null;
+ try{ info=(typeof fastScanPhoto==='function')?await fastScanPhoto(file,document.getElementById('useLabelStatus')||{textContent:''}):null; }catch(e){ info=null; }
+ if(!info||(!info.code&&!info.description&&!info.upc)){
+  return useLabelSay('<b>That photo could not be read</b><p class="small">Nothing was used and no count changed.'
+   +(useLabelStripes?' Buddy is still holding on to the stripes you scanned ('+esc(useLabelStripes)+').':'')
+   +' Try a closer, straight-on photo with the whole label filling the picture.</p>'+useLabelButtons(true));
+ }
+ const photoStripes=(typeof learnableStripes==='function')?learnableStripes(info.upc):'';
+ if(useLabelStripes&&photoStripes&&typeof stripesCanon==='function'&&stripesCanon(useLabelStripes)!==stripesCanon(photoStripes)){
+  return useLabelSay('<b>🔴 Careful — two different stripes numbers</b><p class="small">The stripes you scanned were <b>'+esc(useLabelStripes)+'</b>, but the label photo read <b>'+esc(photoStripes)+'</b>. One of those reads is wrong, so Buddy remembered nothing and no count changed. Check you are on the same box, then take the label photo again.</p>'+useLabelButtons(true));
+ }
+ if(useLabelStripes)info.upc=useLabelStripes;
+ if(typeof resolveLabelStripes==='function')info=resolveLabelStripes(info);
+ useLabelRead=info;
+ if(info._stripesConflict){
+  return useLabelSay('<b>🔴 Careful — the item code and the stripes belong to different items</b><p class="small">Those stripes are saved on '+esc(info._stripesConflict.name)+(info._stripesConflict.code?(' (item '+esc(info._stripesConflict.code)+')'):'')+', but the label read item code '+esc(info.code)+'. Buddy remembered nothing and no count changed.</p>'+useLabelButtons(true));
+ }
+ const code=String(info.code||'').trim(), name=String(info.description||'').trim();
+ let targets=code?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===code;}):[];
+ if(!targets.length&&info.upc&&typeof stripesSavedMatches==='function')targets=stripesSavedMatches(info.upc);
+ if(!targets.length&&name){
+  const byName=items.filter(function(x){return useLabelName(x).trim().toLowerCase()===name.toLowerCase();});
+  const codes=[]; byName.forEach(function(x){ const c=String(x.barcode||'').trim(); if(c&&codes.indexOf(c)<0)codes.push(c); });
+  if(codes.length<=1)targets=byName;   // a name on two item numbers names nothing
+ }
+ useLabelTargets=targets;
+ if(!targets.length){
+  return useLabelSay('<b>This box is not in your list yet</b><p class="small">The label read '
+   +(code?('item code <b>'+esc(code)+'</b>'):'no item code')+(name?(' — '+esc(name)):'')
+   +', and no saved item matches it. Nothing was used and no count changed. Add the case in <b>Box Label</b> first, and Buddy will know it from then on.</p>'+useLabelButtons(true));
+ }
+ const stripes=(typeof learnableStripes==='function')?learnableStripes(info.upc):'';
+ const check=stripes&&typeof stripesLearnCheck==='function'?stripesLearnCheck(targets,stripes):null;
+ if(check&&(check.reason==='conflict'||check.reason==='different')){
+  const who=useLabelName(targets[0]);
+  return useLabelSay('<b>🔴 Careful — those stripes do not agree with your list</b><p class="small">'
+   +(check.reason==='conflict'
+     ?('Stripes '+esc(stripes)+' already belong to '+esc(useLabelName(check.owners[0]))+((check.owners[0]&&check.owners[0].barcode)?(' (item '+esc(String(check.owners[0].barcode).trim())+')'):'')+', not '+esc(who)+'.')
+     :(esc(who)+' already has a different stripes number saved ('+esc(check.different)+'). Buddy will not quietly swap it.'))
+   +' Nothing was remembered and no count changed.</p>'+useLabelButtons(true));
+ }
+ const spots=targets.map(function(x){ return (x.location?esc(x.location)+' — ':'')+'on hand '+Number(x.qty||0); }).join(' • ');
+ let h='<b>Found it: '+esc(useLabelName(targets[0]))+'</b>'
+  +'<p class="small">'+(targets[0].barcode?('Item '+esc(String(targets[0].barcode).trim())+' • '):'')+spots
+  +(stripes?('<br>Stripes: <b>'+esc(stripes)+'</b> — check them against the label before you tap.'):'<br>No stripes number came off that photo, so there is nothing new to remember.')
+  +'<br>No count has changed. A count only moves if you tap a Use button.</p>'
+  +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">';
+ if(stripes)h+='<button type="button" class="secondary" onclick="rememberUseLabel(-1,false)">🔖 Remember stripes only — don\'t change count</button>';
+ targets.forEach(function(x,i){
+  const where=targets.length>1&&x.location?(' ('+esc(x.location)+')'):'';
+  h+=stripes
+   ?'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🔖 Remember, then Use'+where+'</button>'
+   :'<button type="button" class="primary" onclick="rememberUseLabel('+i+',true)">🧮 Use this item'+where+'</button>';
+ });
+ h+='<button type="button" class="secondary" onclick="closeUseLabelPanel()">Cancel</button></div>';
+ return useLabelSay(h);
+}
+function rememberUseLabel(idx,thenUse){
+ const targets=(useLabelTargets||[]).filter(function(x){ return items.indexOf(x)>=0; });
+ if(!targets.length)return useLabelSay('<b>That item is not in the list anymore</b><p class="small">Nothing was remembered and no count changed.</p>'+useLabelButtons(true));
+ const stripes=(useLabelRead&&typeof learnableStripes==='function')?learnableStripes(useLabelRead.upc):'';
+ let changed=[];
+ if(stripes){
+  const r=learnStripesForItems(targets,stripes,true);
+  if(r.reason==='conflict'||r.reason==='different'||r.reason==='invalid'||r.reason==='no-item'){
+   return useLabelSay('<b>🔴 Buddy did not remember those stripes</b><p class="small">They do not agree with what is already saved, so nothing was changed and nothing was used.</p>'+useLabelButtons(true));
+  }
+  changed=r.changed||[];
+ }
+ const who=useLabelName(targets[0]);
+ if(thenUse){
+  const pick=targets[idx]||targets[0];
+  closeUseLabelPanel();
+  useItems(pick.id);   // the usual prompt; Cancel there still changes no count
+  return;
+ }
+ const still=targets.length===1?(' (still '+Number(targets[0].qty||0)+')'):'';
+ useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
+ return useLabelSay('<b>'+(changed.length?('Remembered the stripes for '+esc(who)+' ✓'):('Buddy already knows those stripes for '+esc(who)+' ✓'))+'</b><p class="small">The count did not change'+still+'. Scan those stripes anywhere now and Buddy will know the box.</p>'+useLabelButtons(false));
 }
 function scannerConfig(){
  return {
@@ -976,7 +1115,10 @@ function typeBarcodeToUse(){
  useItems(found.id);
 }
 function startUseScanner(){
+ if(typeof stopSessionBarcode==='function')stopSessionBarcode();
+ useLabelStripes=''; useLabelTargets=[]; useLabelRead=null;
  scannerMode='use';
+ const ulb=document.getElementById('useLabelPhotoBtn'); if(ulb)ulb.style.display='';
  document.getElementById('scanner').classList.remove('hidden');
  document.getElementById('reader').innerHTML='';
  if(typeof Html5Qrcode==='undefined'){alert('Barcode scanner could not load. Please type the barcode manually.');return;}
@@ -992,6 +1134,7 @@ function startUseScanner(){
  }).catch(()=>{alert(location.protocol==='file:'?'Camera access is blocked when this HTML file is opened directly from your computer. Use the live https:// Inventory Buddy site for camera scanning.':'Camera could not be opened. Please allow camera access.');stopScanner();});
 }
 function startScanner(){
+ if(typeof stopSessionBarcode==='function')stopSessionBarcode();
  scannerMode='inventory';
  document.getElementById('scanner').classList.remove('hidden');
  document.getElementById('reader').innerHTML='';
@@ -1014,7 +1157,10 @@ function stopScanner(){
  if(btn)btn.textContent='🔦 Flashlight Off';
  const box=document.getElementById('scanner');
  box.classList.add('hidden');
- if(scannerInstance){scannerInstance.stop().then(()=>scannerInstance.clear()).catch(()=>{});scannerInstance=null;}
+ const ulb=document.getElementById('useLabelPhotoBtn'); if(ulb)ulb.style.display='none';
+ const sc=scannerInstance; scannerInstance=null;
+ if(sc){ try{ return Promise.resolve(sc.stop()).then(()=>{ try{ sc.clear(); }catch(e){} }).catch(()=>{}); }catch(e){} }
+ return Promise.resolve();
 }
 function gordonLabelLines(text){ return String(text||'').split(String.fromCharCode(10)).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean); }
 function gordonSquash(s){ return String(s||'').toUpperCase().replace(/0/g,'O').replace(/1/g,'I'); }
@@ -2656,7 +2802,7 @@ function buddyPeekAllows(id){return !buddyPeekMode||BUDDY_PEEK_SCREENS.indexOf(i
 function applyBuddyPeekMode(on){buddyPeekMode=!!on;document.body.classList.toggle('peek-mode',buddyPeekMode);const b=document.getElementById('peekBanner');if(b)b.classList.toggle('hidden',!buddyPeekMode);}
 const showBeforePeekLimit=show;
 show=function(id){return showBeforePeekLimit(buddyPeekAllows(id)?id:'inventory');};
-['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
+['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','takeUseLabelPhoto','readUseLabelPhoto','rememberUseLabel','showUseUnknownStripes','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
 const cloudSignOutBeforePeekLimit=cloudSignOut;
 cloudSignOut=async function(){const r=await cloudSignOutBeforePeekLimit();applyBuddyPeekMode(false);return r;};
 /* peek-gate-end */
@@ -3057,7 +3203,7 @@ function scanInListTag(code){
 // before any reading starts: take the file, clear the box, and click the
 // box again synchronously — as close to the Use Photo tap as a web page is
 // allowed to get. Even that is the phone's call, not a promise: if a phone
-// still refuses, nothing breaks and Scan Next Case works like always.
+// still refuses, nothing breaks and Take Photo works like always.
 //
 // Photos can now arrive faster than the reader, so they wait in ONE line
 // and are read strictly in the order they were taken. Box numbers, red
@@ -3079,6 +3225,11 @@ function ibCamPending(mode){
 }
 function ibCamStart(mode){
   if(mode!=='receive'&&(!scanSession||scanSession.mode!==mode))return;
+  // V28.50: a live stripes camera and the phone camera cannot both have
+  // the camera. Tell the stripes scanner to stop first -- started here,
+  // never awaited, so the file box below is still clicked synchronously
+  // inside her tap and the phone has no reason to refuse it.
+  if(mode!=='receive'&&typeof stopSessionBarcode==='function')stopSessionBarcode();
   ibCamAuto[mode]=true;
   const inp=document.getElementById(ibCamInputId(mode));
   if(inp){ inp.value=''; inp.click(); }
@@ -3668,6 +3819,7 @@ function cancelScanSession(){
 
 // ── Bulk Scan (in the Box Label section) ──
 function startBulkScan(){
+  if(typeof stopSessionBarcode==='function')stopSessionBarcode();
   unlockBulkBeep();
   ibCamAuto.bulk=false;
   scanSession={mode:'bulk',location:'',entries:[],report:null};
@@ -3754,6 +3906,7 @@ function finishBulkScan(){
 
 // ── End of Month ──
 function startEom(){
+  if(typeof stopSessionBarcode==='function')stopSessionBarcode();
   const sel=document.getElementById('eomLocation');
   if(sel&&!sel.options.length){
     let h='<option value="">All locations</option>';
@@ -4015,55 +4168,130 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
 // Point the camera at each case's barcode; every read lands in the session
 // list, same as a photo read. Photo buttons stay as the fallback (and are
 // how a brand-new item gets its name read off the label).
+//
+// V28.50 (Mary, Dec 17, at work): the single Box Label scanner read a box
+// at once and Case After Case sat on the same clear barcode with nothing
+// to show for it. The camera settings were checked first and they are NOT
+// the difference -- this door and the single scanner share the one
+// scannerConfig() (fps, box shape, aspect ratio, remembered camera), the
+// same back-camera pick, the same library and the same size box, and none
+// of that moved in v28.43-v28.49. What was different, in this code:
+//  - the 3-second same-barcode guard was armed BEFORE the session was
+//    even checked and before any row landed, and it was never cleared on
+//    stop or start -- a read that went nowhere still ate the next 3
+//    seconds of that box, across restarts and across Bulk/End of Month;
+//  - a snag anywhere in the read (derive, add, render) threw straight out
+//    of the callback with nothing on the screen to say so, and the armed
+//    guard then hid the retry too;
+//  - every word of feedback -- the status line and the row itself -- sits
+//    ABOVE the buttons and the help paragraph, off the top of the phone
+//    while the camera is in view, so a read could land (or a count go up)
+//    with nothing at all changing where she was looking;
+//  - the scanners never stopped each other, stopScanner never cleared
+//    (see there), a second start was swallowed whole, and a slow camera
+//    list could start a scanner that had already been stopped or
+//    replaced -- or clear the live one out from under a running camera.
+// Now: the guard arms only after a row really lands and is cleared on
+// every start and stop; a snag says so right under the camera and leaves
+// the box scannable; every read answers under the camera with its box
+// number; one camera at a time, the single scanner's stop finished
+// before this one opens; a stopped or replaced scanner can never start,
+// add a row, or tear down its replacement. And the way out Mary asked
+// for is right there under the camera: Take Photo -- snap and move on.
 (function(){
-  var sessScanner=null, sessLastCode='', sessLastAt=0, sessStatusId='bulkStatus';
+  var sessScanner=null, sessLastCode='', sessLastAt=0, sessStatusId='bulkStatus', sessReaderId='bulkReader', sessGen=0;
   function deriveSessCode(raw){ return deriveBarcodeScan(raw); }
-  function onSessScan(text){
+  function sessSay(msg){
+    [sessStatusId,sessReaderId+'Status'].forEach(function(id){
+      var el=document.getElementById(id); if(el)el.textContent=msg;
+    });
+  }
+  function onSessScan(text, gen){
+    if(gen!==undefined&&gen!==sessGen) return;   // a stopped/replaced camera adds nothing
+    if(!sessScanner||!scanSession) return;       // checked BEFORE the guard, never after
     var raw=String(text||'').trim(); if(!raw) return;
     var now=Date.now();
     if(raw===sessLastCode && (now-sessLastAt)<3000) return;
-    sessLastCode=raw; sessLastAt=now;
-    if(!scanSession) return;
-    var d=deriveSessCode(raw);
-    var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:'', upc:d.upc||''};
-    var addedEntry=scanSessionAdd(info);
-    noteSessionScan(info.code);
-    var st=document.getElementById(sessStatusId);
-    if(st) st.textContent=(!d.item&&!d.code&&d.upc)
-      ? 'Stripes read \u2713 — Buddy does not know this box yet, so that row is red with the item code blank. Type its item number and name into the row, or point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'')
-      : 'Scanned: '+(info.description||info.code||'case')+' \u2713 — point at the next case.'+((typeof chemStatusNote==='function')?chemStatusNote():'');
-    renderScanSession();
-    try{ if(navigator.vibrate&&!(addedEntry&&scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)) navigator.vibrate(50); }catch(e){}
+    var d=null, info=null, addedEntry=null;
+    try{
+      d=deriveSessCode(raw);
+      info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:'', upc:d.upc||''};
+      addedEntry=scanSessionAdd(info);
+    }catch(e){ addedEntry=null; }
+    if(!addedEntry){
+      // No silent hole and no armed guard: say it where she is looking,
+      // and the same box is still scannable the second she points again.
+      sessSay('🔴 Barcode read, but Buddy hit a snag putting it in the list — point at it again, or tap 📷 Take Photo — snap and move on.');
+      return;
+    }
+    sessLastCode=raw; sessLastAt=now;   // only a row that landed arms the guard
+    try{ noteSessionScan(info.code); }catch(e){}
+    var box=addedEntry.scanOrder?('Box '+addedEntry.scanOrder+' — '):'';
+    var msg=(!d.item&&!d.code&&d.upc)
+      ? '✓ '+box+'stripes read — Buddy does not know this box yet, so that row is red with the item code blank. Type its item number and name into the row, or point at the next case.'
+      : '✓ '+box+'scanned: '+(info.description||info.code||'case')+(addedEntry.count>1?(' ×'+addedEntry.count):'')+' — point at the next case.';
+    try{ msg+=((typeof chemStatusNote==='function')?chemStatusNote():''); }catch(e){}
+    sessSay(msg);
+    try{ renderScanSession(); }catch(e){ sessSay(msg+' (The list up top could not refresh — the box is in it.)'); }
+    try{ if(navigator.vibrate&&!(scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)) navigator.vibrate(50); }catch(e){}
   }
   window.startSessionBarcode=function(readerId, statusId){
-    if(sessScanner) return;
+    if(sessScanner&&sessReaderId===readerId) return;
+    var oldStop=sessScanner?window.stopSessionBarcode():null;   // the other door's camera never wedges this one
     sessStatusId=statusId||sessStatusId;
+    sessReaderId=readerId||sessReaderId;
+    if(!scanSession){ sessSay('Start the count first, then scan the cases.'); return; }
     var box=document.getElementById(readerId); if(!box) return;
-    var st=document.getElementById(sessStatusId);
-    if(typeof Html5Qrcode==='undefined'){ if(st) st.textContent='Barcode scanner could not load — the photo buttons still work.'; return; }
+    if(typeof Html5Qrcode==='undefined'){ sessSay('Barcode scanner could not load — 📷 Take Photo still works.'); return; }
+    sessLastCode=''; sessLastAt=0;   // the first box of a run is never eaten
+    var gen=++sessGen;
     box.innerHTML='';
+    var prior=null;
+    try{ if(typeof stopScanner==='function')prior=stopScanner(); }catch(e){}
     sessScanner=new Html5Qrcode(readerId);
+    var scanner=sessScanner;
     var cfg=(typeof scannerConfig==='function')?scannerConfig():{fps:12};
-    if(st) st.textContent='Scanner on — point at each case barcode.';
+    sessSay('Scanner on — point at each case barcode. Barcode will not read? 📷 Take Photo — snap and move on.');
     var stopRow=document.getElementById(readerId+'Stop'); if(stopRow) stopRow.style.display='';
-    Html5Qrcode.getCameras().then(function(cams){
+    // The single scanner's camera is finished stopping before this one
+    // asks for the camera -- two live cameras is how a phone hands back a
+    // stream that shows a picture and reads nothing.
+    Promise.race([Promise.all([Promise.resolve(prior),Promise.resolve(oldStop)]),
+      new Promise(function(res){ setTimeout(res,1500); })]).then(function(){   // a stop that never answers cannot wedge the count either
+      if(gen!==sessGen||sessScanner!==scanner) return null;
+      return Html5Qrcode.getCameras();
+    }).then(function(cams){
+      if(gen!==sessGen||sessScanner!==scanner) return null;
       var id=null;
       if(cams&&cams.length){ var pref=null; for(var i=0;i<cams.length;i++){ if(/back|rear|environment/i.test(cams[i].label)){ pref=cams[i]; break; } } id=(pref||cams[0]).id; }
-      if(!sessScanner) return null;
-      return id ? sessScanner.start(id, cfg, onSessScan, function(){}) : sessScanner.start({facingMode:'environment'}, cfg, onSessScan, function(){});
+      var onScan=function(text){ onSessScan(text,gen); };
+      return id ? scanner.start(id, cfg, onScan, function(){}) : scanner.start({facingMode:'environment'}, cfg, onScan, function(){});
     }).catch(function(){
-      var s2=document.getElementById(sessStatusId);
-      if(s2) s2.textContent='Camera could not open for barcode scanning — the photo buttons still work.';
+      if(gen!==sessGen) return;   // a dead start never tears down the live one
+      sessSay('Camera could not open for barcode scanning — 📷 Take Photo still works.');
       sessScanner=null;
       var sr=document.getElementById(readerId+'Stop'); if(sr) sr.style.display='none';
     });
   };
   window.stopSessionBarcode=function(){
-    if(sessScanner){ var sc=sessScanner; sessScanner=null; try{ sc.stop().then(function(){ try{ sc.clear(); }catch(e){} }).catch(function(){}); }catch(e){} }
+    sessGen++; sessLastCode=''; sessLastAt=0;
+    var done=Promise.resolve();
+    if(sessScanner){ var sc=sessScanner; sessScanner=null; try{ done=Promise.resolve(sc.stop()).then(function(){ try{ sc.clear(); }catch(e){} }).catch(function(){}); }catch(e){} }
     ['bulkReader','eomReader'].forEach(function(id){
       var r=document.getElementById(id); if(r) r.innerHTML='';
+      var st=document.getElementById(id+'Status'); if(st) st.textContent='';
       var sr=document.getElementById(id+'Stop'); if(sr) sr.style.display='none';
     });
+    return done;
+  };
+  window.sessionTakePhoto=function(mode){
+    // Right under the live camera, beside Done Scanning. ibCamStart stops
+    // the stripes scanner and clicks the phone camera inside this same
+    // tap; the photo then rides the v28.45 line -- order, box number, red
+    // flags and the spot picked when it was taken -- and the camera keeps
+    // coming back after Use Photo, so she can snap and move on.
+    if(!scanSession||scanSession.mode!==mode) return;
+    ibCamStart(mode);
   };
   if(typeof finishBulkScan==='function'){ var ofb=finishBulkScan; window.finishBulkScan=function(){ window.stopSessionBarcode(); return ofb.apply(this, arguments); }; }
   if(typeof cancelScanSession==='function'){ var ocs=cancelScanSession; window.cancelScanSession=function(){ window.stopSessionBarcode(); return ocs.apply(this, arguments); }; }
@@ -4081,6 +4309,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
   window.__flBarcode=false;
   function boxDerive(raw){ return deriveBarcodeScan(raw); }
   window.startBoxLabelScanner=function(){
+    if(typeof stopSessionBarcode==='function')stopSessionBarcode();
     scannerMode='boxlabel';
     document.getElementById('scanner').classList.remove('hidden');
     document.getElementById('reader').innerHTML='';

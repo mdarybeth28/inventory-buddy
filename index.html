@@ -329,8 +329,9 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="eomStatus" class="small" style="margin-top:8px"></div>
 <div id="eomScanList" style="margin-top:8px"></div>
 <p class="small" id="eomTally" style="margin-top:8px"></p>
-<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="document.getElementById('eomCameraInput').click()">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('eomUploadInput').click()">⬆️ Upload Photo</button></div>
-<input id="eomCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readEomLabel(event)">
+<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('eomUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
+<p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Scan Next Case over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader. When you are finished, tap <b>Cancel</b> in the camera and you are back here (or tap Done Scanning Photos). If your phone will not reopen the camera by itself, Scan Next Case still works like always.</p>
+<input id="eomCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readEomLabel(event)" oncancel="ibCamCancelled('eom')">
 <input id="eomUploadInput" type="file" accept="image/*" class="hidden" onchange="readEomLabel(event)"><div id="eomReader" style="width:100%;max-width:500px;margin:10px auto"></div><div class="row" id="eomReaderStop" style="display:none;justify-content:center;margin-top:6px"><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div>
 <div class="row no-print" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishEom()">✅ Finish &amp; Compare</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Count</button></div>
 </div>
@@ -360,10 +361,12 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <label>Supplier (optional)</label>
 <select id="receiveSupplier"><option value="">No supplier selected</option></select>
 <div class="row" style="flex-wrap:wrap;margin-top:8px">
-<button type="button" class="primary" onclick="document.getElementById('receiveCameraInput').click()">📷 Take Photo</button>
+<button type="button" class="primary" onclick="ibCamStart('receive')">📷 Take Photo</button>
 <button type="button" class="secondary" onclick="document.getElementById('receiveUploadInput').click()">⬆️ Upload Photo(s)</button>
+<button type="button" class="secondary" onclick="ibCamDone('receive')">⏹ Done Taking Pages</button>
 </div>
-<input id="receiveCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="addReceiveFiles(event)">
+<p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next page. When you have every page, tap <b>Cancel</b> in the camera and you are back here (or tap Done Taking Pages). If your phone will not reopen the camera by itself, Take Photo still works like always.</p>
+<input id="receiveCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="addReceiveFiles(event)" oncancel="ibCamCancelled('receive')">
 <input id="receiveUploadInput" type="file" accept="image/*" multiple class="hidden" onchange="addReceiveFiles(event)">
 <p class="small" style="margin-top:8px">📷 Camera won't open? If you opened this app from inside Messenger or Facebook, those apps block the camera — open it in Safari or Chrome instead. Or take the photo first, then tap Upload Photo(s).</p><div id="receivePreview" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px"></div>
 <div class="row" style="flex-wrap:wrap;margin-top:10px">
@@ -390,7 +393,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="receiveResults" style="margin-top:12px"></div>
 </section>
 
-<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="secondary" onclick="document.getElementById('boxLabelUploadInput').click()">⬆️ Upload Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Upload Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="document.getElementById('bulkCameraInput').click()">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('bulkUploadInput').click()">⬆️ Upload Photo</button></div> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)"> <input id="bulkUploadInput" type="file" accept="image/*" class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;margin-top:6px"><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
+<section id="boxlabel" class="card hidden"> <h2>📦 Scan Box Label</h2> <p class="small">Snap a photo of a product box label. The app reads the item code, name, and pack size — check the fields, fix anything, then save it to your inventory.</p> <div class="row" style="margin-top:6px"><button type="button" class="secondary" onclick="showAndGo('add')">➕ Add Item by hand instead</button></div> <div class="row" style="flex-wrap:wrap;margin-top:8px"> <button type="button" class="primary" onclick="startBoxLabelScanner()">🔫 Scan Barcode</button> <button type="button" class="primary" onclick="document.getElementById('boxLabelCameraInput').click()">📷 Take Photo</button> <button type="button" class="secondary" onclick="document.getElementById('boxLabelUploadInput').click()">⬆️ Upload Photo</button> </div> <input id="boxLabelCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBoxLabel(event)"> <input id="boxLabelUploadInput" type="file" accept="image/*" class="hidden" onchange="readBoxLabel(event)"> <p class="small" style="margin-top:6px">📷 Camera won't open? Open the app in Safari or Chrome instead of inside Messenger/Facebook — or take the photo first, then tap Upload Photo.</p><div id="boxLabelStatus" class="small" style="margin-top:8px"></div> <div class="row" style="margin-top:8px"><button type="button" class="secondary" onclick="openTellMary('Box Label')">💬 Tell Mary</button></div> <div id="tellMaryPanel" class="hidden" style="margin-top:10px;border:1px solid #dfe5ef;border-radius:12px;padding:12px"> <p class="small" style="margin-top:0">Something wrong with this load? Tell Mary right here — it goes to her email, with your email on it so she can write you back. You don't have to go find her anywhere else.</p> <label>What's wrong?</label> <textarea id="tellMaryNote" rows="3" placeholder="Say it plain — what happened?"></textarea> <div id="tellMaryStatus" class="small" style="margin-top:6px"></div> <div class="row" style="margin-top:8px"><button type="button" class="primary" onclick="sendTellMary()">📩 Send it to Mary</button></div> </div> <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="fastLoad"> 🔁 <b>Fast load:</b> after each save, open the camera for the next label</label> <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px"> <button type="button" class="secondary" onclick="startBulkScan()">🚀 Bulk Scan — many cases, one after another</button> <p class="small" style="margin-top:6px">Scanning a whole delivery? Bulk Scan reads each label and lines the cases up — check the codes and counts as they land, then file them all at once.</p> <div id="bulkPanel" class="hidden"> <div id="bulkStatus" class="small" style="margin-top:8px"></div> <div id="bulkLocPicker"><label>Location for these cases</label><select id="bulkLocation" onchange="boxLocationChanged(this)"></select><div class="row" style="margin-top:6px"><input id="bulkNewLoc" type="text" placeholder="New location — e.g. Walk-in Freezer" style="flex:1;min-width:140px"><button type="button" class="secondary" onclick="bulkAddLocation()">📍 Add Location</button></div><p class="small" style="margin-top:4px">New here? Add your places first — freezer, dry storage, shelves — then they are ready to pick for every load.</p></div> <div id="bulkCatPicker"><label>Category for brand-new items</label><select id="bulkCategory"><option>Food</option><option>Paper</option><option>Cleaning</option><option>Beverage</option><option>Supplies</option><option>Other</option></select></div> <div id="bulkScanList" style="margin-top:8px"></div> <p class="small" id="bulkTally" style="margin-top:8px"></p> <div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('bulkReader','bulkStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('bulk')">📷 Scan Next Case</button> <button type="button" class="secondary" onclick="document.getElementById('bulkUploadInput').click()">⬆️ Upload Photo</button> <button type="button" class="secondary" onclick="ibCamDone('bulk')">⏹ Done Scanning Photos</button></div> <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Scan Next Case over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader, and a photo it cannot read still lands as a red box so nothing goes missing. Finished, or need to change the location? Tap <b>Cancel</b> in the camera and you are back here — change the location, then tap Scan Next Case once and it keeps coming back again. If your phone will not reopen the camera by itself, Scan Next Case still works like always.</p> <input id="bulkCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="readBulkLabel(event)" oncancel="ibCamCancelled('bulk')"> <input id="bulkUploadInput" type="file" accept="image/*" class="hidden" onchange="readBulkLabel(event)"><div id="bulkReader" style="width:100%;max-width:500px;margin:10px auto"></div><div class="row" id="bulkReaderStop" style="display:none;justify-content:center;margin-top:6px"><button type="button" class="secondary" onclick="stopSessionBarcode()">⏹ Done Scanning</button></div> <div class="row" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="finishBulkScan()">💾 File All These Cases</button> <button type="button" class="secondary" onclick="openTellMary('Bulk Scan')">💬 Tell Mary</button> <button type="button" class="danger" onclick="cancelScanSession()">Cancel Bulk Scan</button></div> </div> </div> <div id="boxLabelResult" style="margin-top:12px"></div> <div class="row" style="margin-top:10px"><button type="button" class="secondary" onclick="openTellMary('Load review')">💬 Tell Mary</button></div> <div id="boxLabelHelp" style="margin-top:12px"></div> </section>  <section id="history" class="card hidden">
 <h2>📋 Order History</h2>
 <p class="small">See what you marked as ordered and when.</p>
 <div id="orderHistoryList"></div>
@@ -425,7 +428,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.44</div>
+<div class="card small no-print">Version 28.45</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1664,8 +1667,15 @@ function populateReceiveSupplier(){
  if(current) sel.value=current;
 }
 function addReceiveFiles(e){
- const files=Array.from(e.target.files||[]); if(!files.length)return;
- receiveFiles.push(...files); renderReceivePreview(); e.target.value='';
+ // V28.45: invoice pages are back-to-back too. Take the files, clear the
+ // box, and bring the camera back RIGHT HERE in the change handler (the
+ // closest a web page gets to the Use Photo tap) — never seconds later.
+ // Uploads from the photo library never open the camera.
+ const inp=e.target, files=Array.from(inp.files||[]); inp.value='';
+ if(!files.length){ if(inp.id==='receiveCameraInput')ibCamAuto.receive=false; return; }
+ if(inp.id==='receiveCameraInput'&&ibCamAuto.receive){ try{ inp.click(); }catch(err){} }
+ files.forEach(function(f){ if(!ibCamSeen.has(f)){ ibCamSeen.add(f); receiveFiles.push(f); } });
+ renderReceivePreview();
 }
 function renderReceivePreview(){
  const box=document.getElementById('receivePreview'); if(!box)return;
@@ -2864,6 +2874,121 @@ function scanInListTag(code){
   return ' <span class="badge" style="background:#f8d7da;color:#842029">⚠ already in your list'+(locs.length?(' — also in: '+locs.map(esc).join(', ')):'')+'</span>';
 }
 
+
+// ── V28.45 (Mary, Dec 16): the camera stays up. "Any bulk or scan back to
+// back I want it to be camera up after you hit use photo just keep it open
+// so you don't have to hit scan next item over and over."
+//
+// Timing is the whole game on an iPhone: a file box opened SECONDS later,
+// after the reader finishes, has lost the tap that allowed it and the phone
+// can refuse it silently. So the change handler does exactly three things
+// before any reading starts: take the file, clear the box, and click the
+// box again synchronously — as close to the Use Photo tap as a web page is
+// allowed to get. Even that is the phone's call, not a promise: if a phone
+// still refuses, nothing breaks and Scan Next Case works like always.
+//
+// Photos can now arrive faster than the reader, so they wait in ONE line
+// and are read strictly in the order they were taken. Box numbers, red
+// flags, the double beep and the spot picked at photo time all ride that
+// order. A photo the reader cannot read (or one that errors) still lands
+// as a red box in its place in line — never a silent hole. Cancel in the
+// camera gives back no file, so nothing reopens and nobody is trapped;
+// Done turns the coming-back off too. Uploads from the photo library and
+// one-off doors never auto-open a camera.
+let ibCamAuto={bulk:false,eom:false,receive:false};
+let ibCamSeen=new WeakSet();
+let ibPhotoQueue=[], ibPhotoCurrent=null, ibPhotoBusy=false;
+function ibCamInputId(mode){ return mode==='bulk'?'bulkCameraInput':(mode==='eom'?'eomCameraInput':'receiveCameraInput'); }
+function ibCamStatusEl(mode){ return document.getElementById(mode==='bulk'?'bulkStatus':(mode==='eom'?'eomStatus':'receiveStatus')); }
+function ibCamPending(mode){
+  let n=ibPhotoQueue.filter(function(j){return j.mode===mode;}).length;
+  if(ibPhotoCurrent&&ibPhotoCurrent.mode===mode)n++;
+  return n;
+}
+function ibCamStart(mode){
+  if(mode!=='receive'&&(!scanSession||scanSession.mode!==mode))return;
+  ibCamAuto[mode]=true;
+  const inp=document.getElementById(ibCamInputId(mode));
+  if(inp){ inp.value=''; inp.click(); }
+}
+function ibCamDone(mode){
+  ibCamAuto[mode]=false;
+  const st=ibCamStatusEl(mode);
+  if(st)st.textContent=(mode==='receive'?'Done taking pages — the camera will not keep coming back. Tap Take Photo if you need one more page.':'Done scanning photos — the camera will not keep coming back.'+(ibCamPending(mode)?(' Buddy is still reading '+ibCamPending(mode)+' photo'+(ibCamPending(mode)===1?'':'s')+' — give the list a second to finish.'):' Check the list, then file them when you are ready.'));
+}
+function ibCamCancelled(mode){
+  // Cancel in the native camera: stay right here, never reopen, never trap.
+  ibCamAuto[mode]=false;
+  const st=ibCamStatusEl(mode);
+  if(st&&ibCamPending(mode))st.textContent='Camera closed. Buddy is still reading '+ibCamPending(mode)+' photo'+(ibCamPending(mode)===1?'':'s')+' — give the list a second to finish.';
+}
+function ibCamTakePhoto(event,mode){
+  const inp=event.target;
+  const file=inp.files&&inp.files[0];
+  const isCamera=inp.id===ibCamInputId(mode);
+  inp.value='';
+  if(!file){ if(isCamera)ibCamAuto[mode]=false; return null; }
+  if(ibCamSeen.has(file))return null; // the same file never reads twice
+  ibCamSeen.add(file);
+  if(!scanSession||scanSession.mode!==mode)return null;
+  const job={mode:mode,file:file,session:scanSession,location:(mode==='bulk'?bulkCurrentLoc():'')};
+  // THE reopen: synchronous, before any reading, only for the camera door
+  // in a back-to-back run the user has not ended.
+  if(isCamera&&ibCamAuto[mode]){ try{ inp.click(); }catch(e){} }
+  return job;
+}
+function ibQueueScanPhoto(job){
+  if(!job)return;
+  ibPhotoQueue.push(job);
+  const st=ibCamStatusEl(job.mode);
+  if(st&&ibPhotoBusy)st.textContent='Photo saved in line — Buddy is reading them in order ('+ibCamPending(job.mode)+' to go). Keep scanning.';
+  ibRunPhotoQueue();
+}
+async function ibRunPhotoQueue(){
+  if(ibPhotoBusy)return;
+  ibPhotoBusy=true;
+  try{
+    while(ibPhotoQueue.length){
+      const job=ibPhotoQueue.shift();
+      ibPhotoCurrent=job;
+      try{ await ibReadQueuedPhoto(job); }catch(e){}
+      ibPhotoCurrent=null;
+    }
+  }finally{ ibPhotoBusy=false; ibPhotoCurrent=null; }
+}
+async function ibReadQueuedPhoto(job){
+  if(scanSession!==job.session)return; // session cancelled/replaced: drop its line
+  const status=ibCamStatusEl(job.mode);
+  if(status)status.textContent='Reading label...';
+  let info=null, failed='';
+  try{ info=await fastScanPhoto(job.file,status); }
+  catch(e){ failed=((e&&e.message)?e.message:String(e||'')); }
+  if(scanSession!==job.session)return;
+  const left=ibPhotoQueue.filter(function(j){return j.session===job.session;}).length;
+  const more=left?(' Still reading '+left+' more photo'+(left===1?'':'s')+' in order...'):'';
+  if(info&&(info.code||info.description)){
+    if(job.mode==='bulk')info.scanLocation=job.location;
+    scanSessionAdd(info);
+    if(job.mode==='bulk')noteSessionScan(info.code);
+    if(status)status.textContent=(job.mode==='bulk'?'Scanned: ':'Counted: ')+(info.description||info.code||'case')+' ✓ '+readerNote(info)+(job.mode==='bulk'?'Scan the next case, or file them all when you are done.':'Keep going — scan the next case.')+chemStatusNote()+more;
+  }else{
+    // Never a silent hole in the run: the unread photo keeps its place in
+    // line as a red box (bulk beeps and numbers it; type the code/name into
+    // the row, or retake that one case).
+    const bad={code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true};
+    if(job.mode==='bulk')bad.scanLocation=job.location;
+    const entry=scanSessionAdd(bad);
+    if(status)status.textContent='🔴 One photo could not be read'+(entry&&entry.scanOrder?(' — it is red box '+entry.scanOrder+' in the list'):' — it is the red row in the list')+', so nothing went missing. Type its code and name into that row, or retake that one case.'+(failed?(' ('+failed+')'):'')+more;
+  }
+  renderScanSession();
+}
+function ibCamStillReading(mode){
+  const n=ibCamPending(mode);
+  if(!n)return false;
+  alert('Buddy is still reading '+n+' photo'+(n===1?'':'s')+' — give the list a second to finish, then tap this again. That way no case gets left out.');
+  return true;
+}
+
 // ── Fast-scan session engine (shared by Bulk Scan and End of Month) ──
 let scanSession=null; // {mode:'bulk'|'eom', location:'', entries:[{code,name,packSize,packText,count}], report:null}
 async function fastScanPhoto(file,statusEl){
@@ -2929,6 +3054,7 @@ function chemMixAreas(){
   const s=scanSession; if(!s||!s.entries||!s.entries.length)return [];
   const groups={};
   s.entries.forEach(function(e){
+    if(!String(e.code||'').trim()&&!String(e.name||'').trim())return;
     const a=chemEntryArea(e); const k=a.toLowerCase();
     if(!groups[k])groups[k]={area:a,chem:0,food:0,chemName:'',foodName:''};
     if(chemEntryIsChemical(e)){ groups[k].chem++; if(!groups[k].chemName)groups[k].chemName=e.name||e.code||'a chemical'; }
@@ -3019,7 +3145,9 @@ function scanSessionAdd(info){
   if(!code&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return null;
   const s=scanSession;
   const isBulk=!!(s&&s.mode==='bulk');
-  const loc=(isBulk&&!info.deferLocation)?bulkCurrentLoc():'';
+  // V28.45: a queued photo keeps the spot that was picked WHEN IT WAS
+  // TAKEN, not wherever the picker sits by the time the reader gets to it.
+  const loc=(isBulk&&!info.deferLocation)?(info.scanLocation!==undefined?String(info.scanLocation||'').trim():bulkCurrentLoc()):'';
   let name=reviewCleanName(String(info.description||'').trim());
   if(isBulk&&!name){ const km=chemMatchItem(code,''); if(km)name=reviewCleanName(km.name||''); }
   if(isBulk)s.scanCounter=(s.scanCounter||0)+1;
@@ -3096,6 +3224,8 @@ function scanEntryLoc(i,sel){
 }
 function cancelScanSession(){
   const mode=scanSession?scanSession.mode:'';
+  ibCamAuto.bulk=false; ibCamAuto.eom=false;
+  ibPhotoQueue=ibPhotoQueue.filter(function(j){return j.session!==scanSession;});
   scanSession=null;
   if(mode==='bulk'){ const p=document.getElementById('bulkPanel'); if(p)p.classList.add('hidden'); }
   if(mode==='eom'){ const r=document.getElementById('eomRun'); if(r)r.classList.add('hidden'); const h=document.getElementById('eomHome'); if(h)h.classList.remove('hidden'); }
@@ -3104,6 +3234,7 @@ function cancelScanSession(){
 // ── Bulk Scan (in the Box Label section) ──
 function startBulkScan(){
   unlockBulkBeep();
+  ibCamAuto.bulk=false;
   scanSession={mode:'bulk',location:'',entries:[],report:null};
   const loc=document.getElementById('bulkLocation');
   let seed=localStorage.getItem('ibBlLocation')||'';
@@ -3125,21 +3256,15 @@ function bulkAddLocation(){
   if(inp)inp.value='';
   const st=document.getElementById('bulkStatus'); if(st)st.textContent='Location "'+canon+'" added — it is picked for these cases \u2713';
 }
-async function readBulkLabel(event){
-  const file=event.target.files&&event.target.files[0]; event.target.value='';
-  if(!file||!scanSession)return;
-  const status=document.getElementById('bulkStatus');
-  status.textContent='Reading label...';
-  try{
-    const info=await fastScanPhoto(file,status);
-    if(!info.code&&!info.description){ status.textContent='Could not read that label — try a closer, straight-on photo.'; return; }
-    scanSessionAdd(info);
-    noteSessionScan(info.code);
-    status.textContent='Scanned: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Scan the next case, or file them all when you are done.'+chemStatusNote();
-    renderScanSession();
-  }catch(e){ status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); }
+function readBulkLabel(event){
+  // V28.45: take the photo, bring the camera straight back (inside
+  // ibCamTakePhoto, synchronously), then read in line. Uploads queue too,
+  // so order never scrambles, but they never open the camera.
+  ibQueueScanPhoto(ibCamTakePhoto(event,'bulk'));
 }
 function finishBulkScan(){
+  if(ibCamStillReading('bulk'))return;
+  ibCamAuto.bulk=false;
   const s=scanSession; if(!s||!s.entries.length)return alert('Scan at least one case first.');
   const locEl=document.getElementById('bulkLocation'); const loc=locEl?locEl.value.trim():'';
   if(loc)localStorage.setItem('ibBlLocation',loc);
@@ -3195,6 +3320,7 @@ function startEom(){
     try{ allLocationNames().forEach(function(n){ h+='<option value="'+esc(n)+'">'+esc(n)+'</option>'; }); }catch(e){}
     sel.innerHTML=h;
   }
+  ibCamAuto.eom=false;
   scanSession={mode:'eom',location:sel?sel.value:'',entries:[],report:null};
   document.getElementById('eomHome').classList.add('hidden');
   document.getElementById('eomRun').classList.remove('hidden');
@@ -3203,20 +3329,12 @@ function startEom(){
   document.getElementById('eomStatus').textContent='Counting'+(scanSession.location?(' — '+scanSession.location):' — all locations')+'. Scan each case on the shelf.';
   renderScanSession();
 }
-async function readEomLabel(event){
-  const file=event.target.files&&event.target.files[0]; event.target.value='';
-  if(!file||!scanSession)return;
-  const status=document.getElementById('eomStatus');
-  status.textContent='Reading label...';
-  try{
-    const info=await fastScanPhoto(file,status);
-    if(!info.code&&!info.description){ status.textContent='Could not read that label — try a closer, straight-on photo.'; return; }
-    scanSessionAdd(info);
-    status.textContent='Counted: '+(info.description||info.code||'case')+' ✓ '+readerNote(info)+'Keep going — scan the next case.'+chemStatusNote();
-    renderScanSession();
-  }catch(e){ status.textContent='Could not read the label: '+((e&&e.message)?e.message:e); }
+function readEomLabel(event){
+  ibQueueScanPhoto(ibCamTakePhoto(event,'eom'));
 }
 function finishEom(){
+  if(ibCamStillReading('eom'))return;
+  ibCamAuto.eom=false;
   const s=scanSession; if(!s)return;
   if(!s.entries.length)return alert('Scan at least one case first — or tap Cancel Count.');
   const loc=s.location||'';

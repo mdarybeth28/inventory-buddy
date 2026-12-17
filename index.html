@@ -428,7 +428,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.46</div>
+<div class="card small no-print">Version 28.47</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3024,9 +3024,146 @@ function readerNote(info){
 // chemical when its 🧪 Chemical marker is on. Items saved before this
 // feature have no marker, so they count as not a chemical (nothing breaks).
 function chemItemIsChemical(it){ return !!(it&&it.chemical); }
-function chemMatchItem(code,name){
+
+// ── V28.47: the saved stripes barcode finally counts. An item's own code
+// lives in items.barcode and the number under the stripes lives in
+// items.upc — but the live reader and the photo path only ever checked the
+// item code, so scanning the stripes of a box already in the list landed
+// as a mystery long number (or, worse, as whatever 5-7 digit item code
+// happened to sit inside those stripes). One shared matcher now serves
+// Bulk Scan, End of Month, the single Box Label door and Fast Add:
+//   exact item code first, then the saved stripes, then the old
+//   item-code-inside-a-long-string fallback.
+// Stripes rules: digits only; a 12-digit UPC, its 13-digit EAN (one
+// leading zero) and its 00-prefixed 14-digit GTIN are the SAME barcode
+// (all left-padded to 14); other lengths must match exactly; a GS1 case
+// string gives up its AI(01) 14-digit GTIN; any other long string may
+// contain a saved stripes number of 10+ digits, but only when exactly one
+// saved barcode is in there. One digit different — check digit included —
+// is NEVER silently accepted: that box stays red for a human look.
+// Real saved data is messier than the labels (Mary, Dec 17): the item
+// number and the barcode may share the optional Barcode slot, and an old
+// unknown live scan could file the long stripes into items.barcode itself.
+// So this works BOTH ways: a short item-number-like value in the stripes
+// slot matches an EXACT scan only (never as a short substring hiding in
+// long stripes), and a long stripes number in EITHER slot matches its
+// leading-zero / EAN / GTIN / GS1 spellings. Exact item code still wins.
+function stripesDigits(v){ return String(v||'').trim().replace(/^\][A-Za-z]\d/,'').replace(/\D/g,''); }
+function stripesCanon(d){ d=stripesDigits(d); return (d.length>=12&&d.length<=14)?('00'+d).slice(-14):d; }
+function stripesCandidates(raw){
+  const s=String(raw||'').trim().replace(/^\][A-Za-z]\d/,''), d=stripesDigits(s), out=[];
+  const add=function(x){ if(x&&out.indexOf(x)<0)out.push(x); };
+  add(d);
+  const re=/\(01\)\s*(\d{14})/g; let m;
+  while((m=re.exec(s)))add(m[1]);
+  s.split(/\D+/).forEach(function(seg){ if(seg.length>14&&/^01\d{14}/.test(seg))add(seg.slice(2,16)); });
+  if(d.length>16&&d.slice(0,2)==='01')add(d.slice(2,16));
+  return out;
+}
+function exactUpcMatches(raw,pool){
+  // A short item-number-like value sitting in the optional Barcode slot:
+  // an exact scan finds it, nothing fuzzier ever does.
+  const s=String(raw||'').trim(); if(s.length<4)return [];
+  const d=stripesDigits(s);
+  return pool.filter(function(x){
+    const u=String((x&&x.upc)||'').trim(); if(!u)return false;
+    if(u===s)return true;
+    return !/[A-Za-z]/.test(s)&&!/[A-Za-z]/.test(u)&&!!d&&stripesDigits(u)===d;
+  });
+}
+function savedStripesDigits(x){
+  // Long stripes numbers from EITHER slot (an old unknown scan may have
+  // filed them as the item code). Short or letter codes never qualify.
+  const out=[];
+  [x&&x.upc,x&&x.barcode].forEach(function(v){ if(stripesCodeShape(v)){ const d=stripesDigits(v); if(out.indexOf(d)<0)out.push(d); } });
+  return out;
+}
+function stripesMatch(raw,pool){
+  pool=Array.isArray(pool)?pool:((typeof items!=='undefined'&&Array.isArray(items))?items:[]);
+  if(!stripesCodeShape(raw)){
+    const ex=exactUpcMatches(raw,pool);
+    return {items:ex,upc:ex.length?String(raw||'').trim():''};
+  }
+  const d=stripesDigits(raw);
+  const direct=function(c){
+    const hits=[], canon={};
+    pool.forEach(function(x){ savedStripesDigits(x).forEach(function(u){ if(stripesCanon(u)===stripesCanon(c)){ canon[stripesCanon(u)]=1; if(hits.indexOf(x)<0)hits.push(x); } }); });
+    return {items:hits,canon:canon};
+  };
+  const full=direct(d);
+  if(full.items.length)return {items:full.items,upc:d};
+  // GS1 AI(01) GTIN(s) pulled out of a longer case string.
+  const gs1=stripesCandidates(raw).slice(1);
+  let gItems=[], gUpc='', gCanon={};
+  gs1.forEach(function(c){ const r=direct(c); if(r.items.length){ if(!gUpc)gUpc=c; Object.keys(r.canon).forEach(function(k){ gCanon[k]=1; }); r.items.forEach(function(x){ if(gItems.indexOf(x)<0)gItems.push(x); }); } });
+  if(gItems.length&&Object.keys(gCanon).length===1)return {items:gItems,upc:gUpc};
+  if(gItems.length)return {items:[],upc:''}; // two different saved barcodes claimed — no silent pick
+  // Any other long string: a saved stripes number (10+ digits, either
+  // slot, in its UPC/EAN/GTIN spelling) inside it, only if unambiguous.
+  if(d.length>14){
+    const hits=[], canon={}; let first='';
+    pool.forEach(function(x){
+      savedStripesDigits(x).forEach(function(u){
+        if(u.length<10)return;
+        const c=stripesCanon(u), forms=[u,c];
+        if(c.length===14&&c.charAt(0)==='0')forms.push(c.slice(1));
+        if(c.length===14&&c.slice(0,2)==='00')forms.push(c.slice(2));
+        if(forms.some(function(f){ return f.length>=10&&d.indexOf(f)>=0; })){ canon[stripesCanon(u)]=1; if(!first)first=u; if(hits.indexOf(x)<0)hits.push(x); }
+      });
+    });
+    if(hits.length&&Object.keys(canon).length===1)return {items:hits,upc:first};
+  }
+  return {items:[],upc:''};
+}
+function stripesSavedMatches(raw,pool){ return stripesMatch(raw,pool).items; }
+function stripesRawUpc(raw){
+  const c=stripesCandidates(raw);
+  if(c.length>1)return c[1]; // the GS1 GTIN, not the whole case string
+  return (c[0]&&c[0].length>=8)?c[0]:'';
+}
+function stripesCodeShape(v){ const s=String(v||'').trim().replace(/^\][A-Za-z]\d/,''); return stripesDigits(s).length>=8&&(!/[A-Za-z]/.test(s)||/\(01\)\s*\d{14}/.test(s)||/^01\d{14}/.test(s)); } // GS1 lot numbers may carry letters
+function entryStripesMatches(e){
+  const out=[];
+  const addAll=function(list){ list.forEach(function(x){ if(out.indexOf(x)<0)out.push(x); }); };
+  if(e&&e.upc)addAll(stripesSavedMatches(e.upc));
+  if(e&&e.code){
+    // A long code is stripes evidence; a short code only falls back to an
+    // exact stripes-slot match when it is not already a saved item code
+    // (exact item code wins, and never flags itself as a conflict).
+    if(stripesCodeShape(e.code))addAll(stripesSavedMatches(e.code));
+    else if(!(items||[]).some(function(x){ return x.barcode&&String(x.barcode).trim()===String(e.code).trim(); }))addAll(stripesSavedMatches(e.code));
+  }
+  return out;
+}
+function bulkStripesConflict(e){
+  // The typed/read code is one saved item and the stripes are a different
+  // one: never silently override either — the row flags for a human.
+  const c=String((e&&e.code)||'').trim(); if(!c)return false;
+  const exact=(items||[]).filter(function(x){ return x.barcode&&String(x.barcode).trim()===c; });
+  if(!exact.length)return false;
+  const sm=entryStripesMatches(e);
+  return !!(sm.length&&!sm.some(function(x){ return exact.indexOf(x)>=0; }));
+}
+function deriveBarcodeScan(raw){
+  const s=String(raw||'').trim(), digits=stripesDigits(s);
+  const pool=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
+  let i,b;
+  for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===s)return {code:b,item:pool[i],upc:''}; }
+  if(digits){
+    for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===digits)return {code:b,item:pool[i],upc:''}; }
+    const sm=stripesMatch(s,pool);
+    if(sm.items.length)return {code:String(sm.items[0].barcode||'').trim(),item:sm.items[0],items:sm.items,upc:sm.upc};
+    for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(/^\d{5,7}$/.test(b)&&digits.indexOf(b)>=0)return {code:b,item:pool[i],upc:stripesRawUpc(s)}; } // old fallback, short item codes only, always after stripes
+    return {code:digits,item:null,upc:stripesRawUpc(s)};
+  }
+  return {code:s,item:null,upc:''};
+}
+function chemMatchItem(code,name,upc){
   const c=String(code||'').trim();
   if(c){ const m=items.find(function(x){return x.barcode&&String(x.barcode).trim()===c;}); if(m)return m; }
+  let sm=upc?stripesSavedMatches(upc):[];
+  if(!sm.length&&c)sm=stripesSavedMatches(c); // exact barcode already won above
+  if(sm.length)return sm[0];
   const nl=String(name||'').trim().toLowerCase();
   if(nl){ const m2=items.find(function(x){return x.name&&x.name.trim().toLowerCase()===nl;}); if(m2)return m2; }
   return null;
@@ -3035,7 +3172,7 @@ function chemEntryIsChemical(e){
   if(!e)return false;
   if(e.chemical===true)return true;
   if(e.chemical===false)return false;
-  return chemItemIsChemical(chemMatchItem(e.code,e.name));
+  return chemItemIsChemical(chemMatchItem(e.code,e.name,e.upc));
 }
 function chemEntryArea(e){
   // The area a scanned case belongs to: its own row location (report rows
@@ -3045,7 +3182,7 @@ function chemEntryArea(e){
   const s=scanSession;
   if(s&&s.mode==='eom'&&s.location)return String(s.location).trim();
   if(s&&s.mode==='bulk'){ const le=document.getElementById('bulkLocation'); if(le&&le.value)return String(le.value).trim(); }
-  const m=chemMatchItem(e?e.code:'',e?e.name:'');
+  const m=chemMatchItem(e?e.code:'',e?e.name:'',e?e.upc:'');
   if(m&&m.location)return String(m.location).trim();
   return '';
 }
@@ -3089,7 +3226,9 @@ function bulkSameItem(code,name,xCode,xName){
   return !!(n&&xn&&n===xn);
 }
 function bulkSavedMatches(e){
-  return (items||[]).filter(function(x){ return bulkSameItem(e.code,e.name,x.barcode,x.name); });
+  const out=(items||[]).filter(function(x){ return bulkSameItem(e.code,e.name,x.barcode,x.name); });
+  if(!bulkStripesConflict(e))entryStripesMatches(e).forEach(function(x){ if(out.indexOf(x)<0)out.push(x); });
+  return out;
 }
 function bulkEntryFlags(e){
   const s=scanSession; const flags=[];
@@ -3101,12 +3240,14 @@ function bulkEntryFlags(e){
   if(e.report){ if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'}); return flags; }
   if(!String(e.name||'').trim()&&!saved.length)flags.push({kind:'CHECK NAME',text:'name missed'});
   else if(e.nameWarn&&!saved.length)flags.push({kind:'CHECK NAME',text:'check the name'});
-  if((!String(e.code||'').trim()||e.codeWarn===true||/^\d{8,}$/.test(String(e.code||'').trim()))&&!saved.length)flags.push({kind:'CHECK CODE',text:'check code'});
-  else if(String(e.code||'').trim()&&saved.length&&!saved.some(function(x){return String(x.barcode||'').trim()===String(e.code).trim();})&&saved.some(function(x){return String(x.barcode||'').trim();}))flags.push({kind:'CHECK CODE',text:'check code — name matches, code does not'});
+  const stripes=entryStripesMatches(e);
+  if(bulkStripesConflict(e))flags.push({kind:'CHECK CODE',text:'check code — the stripes barcode matches a different item'});
+  else if((!String(e.code||'').trim()||e.codeWarn===true||/^\d{8,}$/.test(String(e.code||'').trim()))&&!saved.length)flags.push({kind:'CHECK CODE',text:'check code'});
+  else if(!stripes.length&&String(e.code||'').trim()&&saved.length&&!saved.some(function(x){return String(x.barcode||'').trim()===String(e.code).trim();})&&saved.some(function(x){return String(x.barcode||'').trim();}))flags.push({kind:'CHECK CODE',text:'check code — name matches, code does not'});
   const others=[];
   function addLoc(L){ L=String(L||'').trim(); if(L&&(!loc||L.toLowerCase()!==loc.toLowerCase())&&!others.some(function(o){return o.toLowerCase()===L.toLowerCase();}))others.push(L); }
   saved.forEach(function(x){ addLoc(x.location); });
-  if(s&&s.entries)s.entries.forEach(function(o){ if(o!==e&&bulkSameItem(e.code,e.name,o.code,o.name))addLoc(bulkEntryLoc(o)); });
+  if(s&&s.entries)s.entries.forEach(function(o){ if(o!==e&&(bulkSameItem(e.code,e.name,o.code,o.name)||stripes.some(function(x){ return entryStripesMatches(o).indexOf(x)>=0; })))addLoc(bulkEntryLoc(o)); });
   // No spot picked for this box: only call it two spots when it really is
   // already recorded in 2+ places, not just because it lives somewhere.
   if(loc?others.length:others.length>1)flags.push({kind:'TWO SPOTS',text:'in two spots — also in: '+others.join(', '),others:others});
@@ -3141,22 +3282,43 @@ function bulkDoubleBeep(){
   }catch(e){}
 }
 function scanSessionAdd(info){
-  const code=String(info.code||'').trim();
-  if(!code&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return null;
+  let code=String(info.code||'').trim();
+  let upc=String(info.upc||'').trim();
+  let codeWarn=!!info.codeWarn, nameWarn=!!info.nameWarn, packSize=info.packSize||0;
+  if(!code&&!upc&&!String(info.description||'').trim()&&!info.packSize&&!String(info.packText||'').trim())return null;
+  // V28.47: a photo's stripes number (info.upc), or a long stripes number
+  // read as the code, resolves to the saved item it belongs to — its real
+  // item code, name and pack — unless the code is a DIFFERENT saved item,
+  // which is never silently overridden (that row flags instead).
+  let resolved=null;
+  let hit=upc?stripesMatch(upc):{items:[],upc:''};
+  if(!hit.items.length&&code&&(stripesCodeShape(code)||!(items||[]).some(function(x){ return x.barcode&&String(x.barcode).trim()===code; })))hit=stripesMatch(code);
+  if(hit.items.length){
+    const exact=code?(items||[]).filter(function(x){ return x.barcode&&String(x.barcode).trim()===code; }):[];
+    if(exact.length&&!hit.items.some(function(x){ return exact.indexOf(x)>=0; }))codeWarn=true;
+    else{
+      resolved=hit.items[0];
+      code=String(resolved.barcode||'').trim();
+      upc=hit.upc||upc;
+      codeWarn=false; nameWarn=false;
+      if(!packSize)packSize=Number(resolved.packSize||0);
+    }
+  }
   const s=scanSession;
   const isBulk=!!(s&&s.mode==='bulk');
   // V28.45: a queued photo keeps the spot that was picked WHEN IT WAS
   // TAKEN, not wherever the picker sits by the time the reader gets to it.
   const loc=(isBulk&&!info.deferLocation)?(info.scanLocation!==undefined?String(info.scanLocation||'').trim():bulkCurrentLoc()):'';
   let name=reviewCleanName(String(info.description||'').trim());
-  if(isBulk&&!name){ const km=chemMatchItem(code,''); if(km)name=reviewCleanName(km.name||''); }
+  if(resolved&&resolved.name)name=reviewCleanName(resolved.name);
+  if(isBulk&&!name){ const km=chemMatchItem(code,'',upc); if(km)name=reviewCleanName(km.name||''); }
   if(isBulk)s.scanCounter=(s.scanCounter||0)+1;
   // Bulk keeps the same code in two spots as two rows (that IS the flag);
   // End of Month keeps its old one-row-per-code count, untouched.
-  const ex=s.entries.find(function(e){return code&&e.code===code&&(!isBulk||String(e.location||'').trim().toLowerCase()===loc.toLowerCase());});
+  const ex=s.entries.find(function(e){return ((code&&e.code===code)||(!code&&upc&&e.upc&&(e.upc===upc||(stripesDigits(upc).length>=8&&stripesCanon(e.upc)===stripesCanon(upc)))))&&(!isBulk||String(e.location||'').trim().toLowerCase()===loc.toLowerCase());});
   let entry;
-  if(ex){ entry=ex; ex.count++; if(info.codeWarn===false){ex.warn=false;ex.codeWarn=false;} if(!ex.name&&name){ex.name=name;ex.nameWarn=!!info.nameWarn;} else if(name&&!info.nameWarn)ex.nameWarn=false; if(!ex.packSize&&info.packSize)ex.packSize=info.packSize; if(!ex.upc&&info.upc)ex.upc=info.upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
-  else { entry={code:code,name:name,packSize:info.packSize||0,packText:info.packText||'',count:1,upc:info.upc||'',warn:!!info.codeWarn||code===''||!/^\d{6}$/.test(code),nameWarn:!!info.nameWarn,codeWarn:!!info.codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
+  if(ex){ entry=ex; ex.count++; if(!codeWarn&&(info.codeWarn===false||resolved)){ex.warn=false;ex.codeWarn=false;} if(resolved&&name){ex.name=name;ex.nameWarn=false;} else if(!ex.name&&name){ex.name=name;ex.nameWarn=nameWarn;} else if(name&&!nameWarn)ex.nameWarn=false; if(!ex.packSize&&packSize)ex.packSize=packSize; if(!ex.upc&&upc)ex.upc=upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name,upc); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
+  else { entry={code:code,name:name,packSize:packSize||0,packText:info.packText||'',count:1,upc:upc||'',warn:codeWarn||(!resolved&&(code===''||!/^\d{6}$/.test(code))),nameWarn:nameWarn,codeWarn:codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name,upc); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
   if(isBulk&&bulkEntryFlags(entry).length)bulkDoubleBeep();
   return entry;
 }
@@ -3294,7 +3456,7 @@ function finishBulkScan(){
     }else match=saved.find(function(x){ const xl=String(x.location||'').trim(); return !eloc||!xl||xl.toLowerCase()===String(eloc).trim().toLowerCase(); })||null;
     const twoSpots=flags.some(function(f){return f.kind==='TWO SPOTS';});
     if(match&&!(twoSpots&&eloc&&String(match.location||'').trim()&&String(match.location).trim().toLowerCase()!==String(eloc).trim().toLowerCase())){
-      match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc&&!match.upc)match.upc=e.upc; if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
+      match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc&&!match.upc&&!bulkStripesConflict(e))match.upc=e.upc; if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
       // A row already in the list can still need a look (it is in two
       // spots in this run). Mark it red too, unless it already is.
       if(flags.length&&!e.report&&!reviewMarkerOf(match)){ match.name=reviewMarkedName(flags[0].kind,e.scanOrder,reviewCleanName(match.name)); red++; }
@@ -3571,19 +3733,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
 // how a brand-new item gets its name read off the label).
 (function(){
   var sessScanner=null, sessLastCode='', sessLastAt=0, sessStatusId='bulkStatus';
-  function deriveSessCode(raw){
-    var s=String(raw||'').trim();
-    var digits=s.replace(/\D/g,'');
-    var pool=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    var i, b;
-    for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===s) return {code:b, item:pool[i]}; }
-    if(digits){
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===digits) return {code:b, item:pool[i]}; }
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b.length>=5 && digits.indexOf(b)>=0) return {code:b, item:pool[i]}; }
-      return {code:digits, item:null};
-    }
-    return {code:s, item:null};
-  }
+  function deriveSessCode(raw){ return deriveBarcodeScan(raw); }
   function onSessScan(text){
     var raw=String(text||'').trim(); if(!raw) return;
     var now=Date.now();
@@ -3591,7 +3741,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     sessLastCode=raw; sessLastAt=now;
     if(!scanSession) return;
     var d=deriveSessCode(raw);
-    var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:''};
+    var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:'', upc:d.upc||''};
     var addedEntry=scanSessionAdd(info);
     noteSessionScan(info.code);
     var st=document.getElementById(sessStatusId);
@@ -3643,19 +3793,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
 // With Fast load on, saving reopens the SAME reader you were just using.
 (function(){
   window.__flBarcode=false;
-  function boxDerive(raw){
-    var s=String(raw||'').trim();
-    var digits=s.replace(/\D/g,'');
-    var pool=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    var i,b;
-    for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===s) return {code:b,item:pool[i]}; }
-    if(digits){
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===digits) return {code:b,item:pool[i]}; }
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b.length>=5&&digits.indexOf(b)>=0) return {code:b,item:pool[i]}; }
-      return {code:digits,item:null};
-    }
-    return {code:s,item:null};
-  }
+  function boxDerive(raw){ return deriveBarcodeScan(raw); }
   window.startBoxLabelScanner=function(){
     scannerMode='boxlabel';
     document.getElementById('scanner').classList.remove('hidden');
@@ -3682,7 +3820,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       if(!code) return;
       var d=boxDerive(code);
       window.__flBarcode=true;
-      var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:''};
+      var info={code:d.code, description:(d.item?String(d.item.name||''):''), packSize:(d.item?Number(d.item.packSize||0):0), packText:'', upc:d.upc||''};
       renderBoxLabelResult(info);
       var st=document.getElementById('boxLabelStatus');
       if(st) st.textContent=d.item
@@ -3709,19 +3847,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
   // Shared scan-code derivation — the same rules Bulk Scan and End of Month
   // already use: exact match, digit match, then a known item code (5+ digits)
   // found inside a longer case string. Returns the item when it is known.
-  function derive28(raw){
-    var s=String(raw||'').trim();
-    var digits=s.replace(/\D/g,'');
-    var pool=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    var i,b;
-    for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===s) return {code:b,item:pool[i]}; }
-    if(digits){
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b&&b===digits) return {code:b,item:pool[i]}; }
-      for(i=0;i<pool.length;i++){ b=String(pool[i].barcode||'').trim(); if(b.length>=5&&digits.indexOf(b)>=0) return {code:b,item:pool[i]}; }
-      return {code:digits,item:null};
-    }
-    return {code:s,item:null};
-  }
+  function derive28(raw){ return deriveBarcodeScan(raw); }
   window.deriveScanCode28=derive28;
 
   // FAST ADD: a scan that used to only fill the Add Item barcode box (the
@@ -3736,7 +3862,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     var d=derive28(raw);
     window.__flBarcode=true;
     show('boxlabel');
-    renderBoxLabelResult({code:d.code, description:(d.item?String(d.item.name||''):'') , packSize:(d.item?Number(d.item.packSize||0):0), packText:''});
+    renderBoxLabelResult({code:d.code, description:(d.item?String(d.item.name||''):'') , packSize:(d.item?Number(d.item.packSize||0):0), packText:'', upc:d.upc||''});
     var st=document.getElementById('boxLabelStatus');
     if(st) st.textContent=d.item
       ? 'Scanned — that is '+String(d.item.name||'')+', already in your list. Check the quantity, tap Save, and the scanner reopens for the next case.'

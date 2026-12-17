@@ -428,7 +428,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.45</div>
+<div class="card small no-print">Version 28.46</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3188,6 +3188,7 @@ function renderScanSession(){
     document.getElementById('bulkTally').textContent=tally;
     applyBulkPickers();
   }else{
+    if(typeof eomInvalidateIfChanged==='function')eomInvalidateIfChanged();
     document.getElementById('eomScanList').innerHTML=scanEntriesHTML();
     document.getElementById('eomTally').textContent='Counted so far: '+tally;
   }
@@ -3332,70 +3333,229 @@ function startEom(){
 function readEomLabel(event){
   ibQueueScanPhoto(ibCamTakePhoto(event,'eom'));
 }
+// ── V28.46 (Mary, Dec 16): end of month saves FIRST, red second check
+// after. "Flag red what was not scanned at end of month, not stop save,
+// just a make sure you did the location... before it take into 0... saves
+// all before then the red as a second check." Her exact shape, confirmed:
+// save the scanned ones first, then the red list, then she says yes before
+// the red ones go to 0. Nothing unscanned is ever zeroed by the save
+// itself, and going back to scan more recounts against the ORIGINAL list
+// from before the save, so nothing can count twice.
 function finishEom(){
   if(ibCamStillReading('eom'))return;
   ibCamAuto.eom=false;
   const s=scanSession; if(!s)return;
   if(!s.entries.length)return alert('Scan at least one case first — or tap Cancel Count.');
   const loc=s.location||'';
-  const counted={}; const order=[];
-  s.entries.forEach(function(e){ if(e.code){ if(!(e.code in counted))order.push(e.code); counted[e.code]=(counted[e.code]||0)+e.count; } });
-  const rows=[]; const seen={};
-  const inScope=items.filter(function(it){ return !loc||(it.location||'').trim().toLowerCase()===loc.toLowerCase(); });
-  const codeRows={}; inScope.forEach(function(it){ const c=String(it.barcode||'').trim(); if(c)codeRows[c]=(codeRows[c]||0)+1; });
-  inScope.forEach(function(it){
-    const c=String(it.barcode||'').trim(); if(c)seen[c]=1;
-    // V28.44: one code can now live in two spots on purpose. An
-    // all-locations count cannot tell which spot each scan came from, so
-    // it must never write the whole total into every spot.
-    const split=!loc&&c&&codeRows[c]>1;
-    rows.push({id:it.id,name:it.name,code:c,loc:it.location||'',unit:it.unit||'',buddy:Number(it.qty||0),counted:split?Number(it.qty||0):(c?(counted[c]||0):0),price:itemPrice(it),extra:false,split:!!split,splitTotal:split?(counted[c]||0):0});
+  const original=eomSnapshot(s);
+  const counted=Object.create(null); const order=[];
+  s.entries.forEach(function(e){ const c=String(e.code||'').trim(); if(c){ if(!(c in counted)){ order.push(c); counted[c]=0; } counted[c]+=Number(e.count||0); } });
+  const rows=[]; const seen=Object.create(null);
+  const codeRows=Object.create(null); original.forEach(function(it){ if(it.code)codeRows[it.code]=(codeRows[it.code]||0)+1; });
+  original.forEach(function(it){
+    const c=it.code; if(c)seen[c]=1;
+    // V28.44: one code can now live in two spots on purpose. A count that
+    // sees that code more than once cannot tell which row each scan came
+    // from, so it must never write the whole total into every row — those
+    // rows are left as they were, never red, never zeroed here.
+    const split=!!(c&&codeRows[c]>1);
+    const wasScanned=!!(c&&(c in counted));
+    const state=split?'split':(wasScanned?'scanned':(it.qty>0?'red':'zero'));
+    rows.push({id:it.id,name:it.name,code:c,loc:it.loc,unit:it.unit,buddy:it.qty,counted:state==='scanned'?counted[c]:null,price:it.price,extra:false,split:split,splitTotal:split?(counted[c]||0):0,state:state});
   });
-  order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return x.code===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],extra:true,packSize:e?e.packSize:0}); } });
+  order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return String(x.code||'').trim()===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],price:null,extra:true,split:false,splitTotal:0,state:'scanned',packSize:e?e.packSize:0}); } });
   s.report=rows;
-  const off=rows.filter(function(r){return r.buddy!==r.counted;});
+  s.eomReportKey=eomEntriesKey(s);
+  s.eomPhase='compare';
+  s.eomRedChoice=null;
+  const scanned=rows.filter(function(r){return r.state==='scanned';});
+  const red=rows.filter(function(r){return r.state==='red';});
+  const off=scanned.filter(function(r){return r.buddy!==r.counted;});
   const pOn=(typeof pricesOn==='function'&&pricesOn());
   let h='<div class="card" style="margin-top:10px"><b>End of month — compare</b>';
-  const splitRows=rows.filter(function(r){return r.split;});
-  if(splitRows.length){ const names=[]; splitRows.forEach(function(r){ const t=reviewCleanName(r.name)+' ('+r.splitTotal+' scanned across its spots)'; if(names.indexOf(t)<0)names.push(t); }); h+='<div style="background:#f8d7da;color:#842029;border:2px solid #b02a37;border-radius:12px;padding:10px 12px;margin:8px 0"><b>🔴 In two spots — left as they were:</b> '+names.map(esc).join(', ')+'.<div class="small" style="color:#842029">An all-locations count cannot tell which spot each scan came from, so Buddy did not change these. Count that item one location at a time and it will be right.</div></div>'; }
-  h+='<p class="small">Each scan counted as one case. <b>In Buddy</b> is the count already saved; <b>Counted</b> is what you scanned just now. Rows that differ are marked ⚠.</p>';
+  h+=eomSplitHTML(rows);
+  h+='<p class="small">Each scan counted as one case. <b>In Buddy</b> is the count already saved; <b>Counted</b> is what you scanned just now. Rows that differ are marked ⚠. <b>Nothing is saved yet</b> — this is only the compare.</p>';
   h+='<table class="pullsheet-table"><tr><th>Item</th><th>In Buddy</th><th>Counted</th>'+(pOn?'<th>Value</th>':'')+'<th></th></tr>';
-  rows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+(r.extra?' <span class="badge">not in your list</span>':'')+'</td><td>'+r.buddy+'</td><td>'+r.counted+'</td>'+(pOn?('<td>'+(r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">no price</span>')+'</td>'):'')+'<td>'+(r.buddy===r.counted?'✓':'⚠')+'</td></tr>'; });
+  rows.forEach(function(r){
+    const countedText=r.state==='scanned'?String(r.counted):(r.state==='red'?'<b>not scanned</b>':(r.state==='zero'?'not scanned (already 0)':'left as it was'));
+    const mark=r.state==='scanned'?(r.buddy===r.counted?'✓':'⚠'):(r.state==='red'?'🔴':'—');
+    h+='<tr'+(r.state==='red'?' style="background:#f8d7da;color:#842029"':'')+'><td>'+esc(r.name)+(r.extra?' <span class="badge">not in your list</span>':'')+(!r.code&&!r.extra?' <span class="small">(no code in Buddy)</span>':'')+(r.state==='scanned'&&r.counted===0&&!r.extra?' <span class="small">(scanned, then set to 0)</span>':'')+'</td><td>'+r.buddy+'</td><td>'+countedText+'</td>'+(pOn?('<td>'+(r.state==='scanned'&&r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">—</span>')+'</td>'):'')+'<td>'+mark+'</td></tr>';
+  });
   h+='</table>';
-  if(pOn){ let tv=0,nc=0,np=0; rows.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else if(r.counted>0){ np++; } }); h+='<p style="margin-top:8px"><b>Total value counted: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+')</span></p>'; }
-  h+='<p class="small" style="margin-top:8px">'+(off.length?('<b>'+off.length+' difference'+(off.length===1?'':'s')+' to look at.</b>'):'<b>Everything matches.</b> Nice counting.')+'</p>';
+  if(pOn){ let tv=0,nc=0,np=0; scanned.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else if(r.counted>0){ np++; } }); h+='<p style="margin-top:8px"><b>Total value counted: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' scanned item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+'; things not scanned are not in this total)</span></p>'; }
+  h+='<p class="small" style="margin-top:8px">'+(off.length?('<b>'+off.length+' difference'+(off.length===1?'':'s')+' to look at.</b>'):'<b>Everything you scanned matches.</b> Nice counting.')+(red.length?(' <b>🔴 '+red.length+' thing'+(red.length===1?' was':'s were')+' not scanned</b> — after the scanned counts save, Buddy shows them red for a second check. They do not go to 0 unless you say yes.'):'')+'</p>';
+  h+=eomCodelessHTML(s);
   h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="applyEomCounts()">💾 Update Buddy With These Counts</button> <button type="button" class="secondary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button></div>';
-  h+='<p class="small">Updating Buddy sets each counted item to the number you scanned. Items you did not scan are set to 0'+(loc?(' in '+esc(loc)):'')+'. Scanned items that are not in your list get added.</p></div>';
+  h+='<p class="small"><b>Save first, red second check after.</b> Updating Buddy saves the scanned counts first'+(loc?(' in '+esc(loc)):'')+' and adds scanned items that are not in your list. <b>It does not set anything you did not scan to 0.</b> Right after saving, the not-scanned things come up red so you can go check the location — scan more, leave them as they are, or say yes to set the red ones to 0.</p></div>';
   document.getElementById('eomReport').innerHTML=h;
+}
+function eomEntriesKey(s){
+  return JSON.stringify((s&&s.entries||[]).map(function(e){return [String(e.code||'').trim(),String(e.name||''),Number(e.count||0),Number(e.packSize||0)];}));
+}
+function eomStabilizeIds(){
+  // Cloud/team sync rewrites any non-UUID item id the first time it runs.
+  // Do that ONCE, before the count snapshot, so the save and the red
+  // second check are always talking about the same rows.
+  if(typeof cloudUuid!=='function')return;
+  const map=Object.create(null);
+  (items||[]).forEach(function(i){ const old=String(i.id); if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(old)){ i.id=cloudUuid(); map[old]=String(i.id); } });
+  if(!Object.keys(map).length)return;
+  try{ if(typeof orderedItems!=='undefined'&&Array.isArray(orderedItems))orderedItems=orderedItems.map(function(id){return map[String(id)]||id;}); }catch(e){}
+  try{ if(typeof orderHistory!=='undefined'&&Array.isArray(orderHistory))orderHistory.forEach(function(o){ if(map[String(o.itemId)])o.itemId=map[String(o.itemId)]; }); }catch(e){}
+}
+function eomSnapshot(s){
+  // The ORIGINAL list for this count, taken once. Scanning more after a
+  // save recounts against this, never against the already-changed
+  // inventory — that is what stops a double count or a duplicate new item.
+  if(s.eomOriginal)return s.eomOriginal;
+  eomStabilizeIds();
+  const loc=s.location||'';
+  s.eomOriginal=(items||[]).filter(function(it){ return !loc||String(it.location||'').trim().toLowerCase()===loc.toLowerCase(); }).map(function(it){
+    return {id:it.id,name:it.name,code:String(it.barcode||'').trim(),loc:it.location||'',unit:it.unit||'',qty:Number(it.qty||0),price:(typeof itemPrice==='function'?itemPrice(it):null)};
+  });
+  return s.eomOriginal;
+}
+function eomCodelessEntries(s){ return (s&&s.entries||[]).filter(function(e){return !String(e.code||'').trim();}); }
+function eomCodelessHTML(s){
+  const c=eomCodelessEntries(s); if(!c.length)return '';
+  return '<p class="small" style="color:#842029"><b>🔴 '+c.length+' scanned row'+(c.length===1?'':'s')+' had no code</b> ('+c.map(function(e){return esc(e.name||e.packText||'photo could not be read');}).join(', ')+'), so Buddy cannot save '+(c.length===1?'it':'them')+' to an item. Type the code into that row above and tap Finish &amp; Compare again, or leave it — it never blocks the rest of the save.</p>';
+}
+function eomSplitHTML(rows){
+  const splitRows=(rows||[]).filter(function(r){return r.state==='split';});
+  if(!splitRows.length)return '';
+  const names=[]; splitRows.forEach(function(r){ const t=esc(reviewCleanName(r.name))+' — '+esc(r.loc||'no location')+': old count '+r.buddy+' ('+r.splitTotal+' scanned across its spots)'; if(names.indexOf(t)<0)names.push(t); });
+  return '<div style="background:#fff3cd;color:#664d03;border:2px solid #ffecb5;border-radius:12px;padding:10px 12px;margin:8px 0"><b>In two spots — left as they were:</b><div class="small" style="color:#664d03">'+names.join('<br>')+'<br>This count cannot tell which spot each scan came from, so Buddy did not change these and will not set them to 0 here. Count that item one location at a time and it will be right.</div></div>';
+}
+function eomAlreadyZeroHTML(rows){
+  const z=(rows||[]).filter(function(r){return r.state==='zero';});
+  if(!z.length)return '';
+  return '<p class="small">Already 0 and not scanned — nothing to do: '+z.map(function(r){return esc(r.name);}).join(', ')+'.</p>';
+}
+function eomReportIsStale(s){ return !!(s&&s.report&&s.eomReportKey!==eomEntriesKey(s)); }
+function eomClearReport(note){
+  const s=scanSession; if(!s)return;
+  s.report=null; s.eomReportKey=null; s.eomPhase='counting'; s.eomRedChoice=null;
+  const r=document.getElementById('eomReport'); if(r)r.innerHTML=note?('<div class="card" style="margin-top:10px"><p class="small" style="margin:0">'+note+'</p></div>'):'';
+  const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
+}
+function eomInvalidateIfChanged(){
+  const s=scanSession;
+  if(s&&s.mode==='eom'&&eomReportIsStale(s))eomClearReport('The scans changed, so the old compare was cleared — nothing old can save by mistake. Tap <b>Finish &amp; Compare</b> again when you are ready.');
 }
 function applyEomCounts(){
   const s=scanSession; if(!s||!s.report)return;
-  if(!confirm('Update Buddy with these end-of-month counts? This replaces the on-hand numbers for the items in this count.'))return;
+  if(eomReportIsStale(s)){ eomClearReport('The scans changed, so the old compare was cleared — nothing old can save by mistake. Tap <b>Finish &amp; Compare</b> again when you are ready.'); return alert('The scans changed after that compare, so Buddy cleared it. Tap Finish & Compare again — that way nothing old saves by mistake.'); }
+  if(!confirm('Save the scanned end-of-month counts first? Things you did not scan are NOT set to 0 — they come up red right after for a second check, and only go to 0 if you say yes.'))return;
+  if(!s.eomSavedNew)s.eomSavedNew=Object.create(null);
   s.report.forEach(function(r){
-    if(r.split){ /* two spots, all-locations count: never guess */ } else if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it)it.qty=r.counted; }
-    else if(r.extra){ items.push({id:Date.now()+Math.floor(Math.random()*100000),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,supplierId:''}); }
+    if(r.state!=='scanned')return; // red / already 0 / two spots: the save never touches them
+    if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it)it.qty=r.counted; }
+    else if(r.extra){
+      // A new item saved on an earlier pass of this same count gets its
+      // count replaced, never added a second time.
+      const knownId=s.eomSavedNew[r.code];
+      const known=knownId?items.find(function(x){return String(x.id)===String(knownId);}):null;
+      if(known){ known.qty=r.counted; }
+      else {
+        const fresh={id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+Math.floor(Math.random()*100000)),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,supplierId:''};
+        items.push(fresh); s.eomSavedNew[r.code]=fresh.id;
+      }
+    }
   });
+  persist(); // same save door for the owner and for a team helper
+  s.eomPhase='saved';
+  s.eomRedChoice=s.report.some(function(r){return r.state==='red';})?'pending':null;
+  const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
+  document.getElementById('eomReport').innerHTML=eomRedCheckHTML(s);
+}
+function eomRedCheckHTML(s){
+  const rows=s.report||[];
+  const red=rows.filter(function(r){return r.state==='red';});
+  const loc=s.location||'';
+  let h='<div class="card" style="margin-top:10px"><b>✓ Scanned counts saved.</b>';
+  if(red.length){
+    h+='<div style="background:#f8d7da;color:#842029;border:2px solid #b02a37;border-radius:12px;padding:10px 12px;margin:10px 0"><b>🔴 Second check — '+red.length+' thing'+(red.length===1?'':'s')+(loc?(' in '+esc(loc)):'')+' '+(red.length===1?'was':'were')+' not scanned.</b>'
+      +'<div class="small" style="color:#842029;margin-top:4px">They are still at their old count — <b>Buddy has NOT set them to 0.</b> Go make sure you did the whole location. If you find one, scan it; if it is really gone, you can say yes below and the red ones go to 0.</div>'
+      +'<table class="pullsheet-table" style="margin-top:8px"><tr><th>Not scanned</th><th>Old count</th></tr>'
+      +red.map(function(r){ return '<tr><td>'+esc(r.name)+(!r.code?' <span class="small">(no code in Buddy, so a scan cannot find it — check this one by eye)</span>':'')+(loc?'':' <span class="small">('+esc(r.loc||'no location')+')</span>')+'</td><td>'+r.buddy+' '+esc(r.unit||'')+'</td></tr>'; }).join('')
+      +'</table></div>'
+      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="eomScanMore()">👀 Go Check / Scan More</button> <button type="button" class="danger" onclick="eomZeroRed()">Yes — Set the Red Ones to 0</button> <button type="button" class="secondary" onclick="eomLeaveRed()">Leave Them As They Are</button></div>'
+      +'<p class="small" style="margin-top:8px">Do this second check before you close Buddy. If you close it first, the scanned counts stay saved and the red ones stay at their old count — Buddy just will not remember this red list.</p>';
+  }else{
+    h+='<p class="small" style="margin-top:6px"><b>Nothing red.</b> Everything'+(loc?(' in '+esc(loc)):'')+' with a count was scanned'+(rows.some(function(r){return r.state==='split';})?', apart from the two-spot things below that Buddy leaves as they were':'')+'.</p>'
+      +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button></div>';
+  }
+  h+=eomSplitHTML(rows)+eomAlreadyZeroHTML(rows)+eomCodelessHTML(s);
+  h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button></div></div>';
+  return h;
+}
+function eomScanMore(){
+  const s=scanSession; if(!s||s.mode!=='eom')return;
+  eomClearReport('');
+  const st=document.getElementById('eomStatus');
+  if(st)st.textContent='Go check the location and scan anything you find. The counts you already saved stay saved, and Buddy recounts from the original list — so nothing counts twice. Tap Finish & Compare again when you are done.';
+  if(typeof renderScanSession==='function')renderScanSession();
+  const run=document.getElementById('eomRun'); if(run&&run.scrollIntoView)run.scrollIntoView({behavior:'smooth'});
+}
+function eomZeroRed(){
+  const s=scanSession; if(!s||!s.report||s.eomPhase!=='saved')return;
+  if(eomReportIsStale(s)){ eomClearReport('The scans changed, so the old red list was cleared — nothing old can go to 0 by mistake. Tap <b>Finish &amp; Compare</b> again when you are ready.'); return alert('The scans changed after that red list, so Buddy cleared it. Tap Finish & Compare again.'); }
+  const red=s.report.filter(function(r){return r.state==='red';});
+  if(!red.length)return;
+  if(!confirm('Set these '+red.length+' red thing'+(red.length===1?'':'s')+' to 0? The scanned counts are already saved. Only the red ones on this list go to 0.'))return;
+  red.forEach(function(r){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it)it.qty=0; });
   persist();
-  document.getElementById('eomReport').innerHTML='<div class="card" style="margin-top:10px"><b>✓ Buddy is updated with your end-of-month counts.</b><p class="small" style="margin-bottom:0">Now build the pull sheet below if you need the sheet to turn in.</p><div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button></div></div>';
+  s.eomRedChoice='zeroed';
+  const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
+  document.getElementById('eomReport').innerHTML=eomDoneHTML(s,'<b>✓ Done. The red ones are set to 0</b> — only the '+red.length+' on that list, and only because you said yes.');
+}
+function eomLeaveRed(){
+  const s=scanSession; if(!s||!s.report||s.eomPhase!=='saved')return;
+  if(eomReportIsStale(s)){ eomClearReport('The scans changed, so the old red list was cleared. Tap <b>Finish &amp; Compare</b> again when you are ready.'); return; }
+  s.eomRedChoice='left';
+  const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
+  document.getElementById('eomReport').innerHTML=eomDoneHTML(s,'<b>✓ Done. The not-scanned things were left as they are</b> — still at their old count, nothing set to 0.');
+}
+function eomDoneHTML(s,line){
+  return '<div class="card" style="margin-top:10px">'+line+'<p class="small" style="margin-top:6px">The scanned counts were saved first. Now build the pull sheet below if you need the sheet to turn in.</p>'
+    +eomSplitHTML(s.report||[])+eomAlreadyZeroHTML(s.report||[])+eomCodelessHTML(s)
+    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button> <button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button></div></div>';
 }
 function buildPullSheet(){
   const s=scanSession; if(!s||!s.report)return;
+  if(eomReportIsStale(s)){ eomClearReport('The scans changed, so the old compare was cleared. Tap <b>Finish &amp; Compare</b> again, then build the sheet.'); return alert('The scans changed after that compare, so Buddy cleared it. Tap Finish & Compare again, then build the sheet.'); }
   const pOn=(typeof pricesOn==='function'&&pricesOn());
   const biz=(document.getElementById('businessName')&&document.getElementById('businessName').value)||'Inventory Buddy';
   const today=new Date().toLocaleDateString();
-  const countedRows=s.report.filter(function(r){return r.counted>0;});
-  const off=s.report.filter(function(r){return r.buddy!==r.counted;});
+  const countedRows=s.report.filter(function(r){return r.state==='scanned'&&r.counted>0;});
+  const red=s.report.filter(function(r){return r.state==='red';});
+  const splitRows=s.report.filter(function(r){return r.state==='split';});
+  const off=s.report.filter(function(r){return r.state==='scanned'&&r.buddy!==r.counted;});
   let h='<div class="card" style="margin-top:10px"><h3 style="margin-top:0">🧾 End of Month Pull Sheet</h3>';
   h+='<p class="small">'+esc(biz)+' • Counted: '+today+(s.location?(' • Location: '+esc(s.location)):' • All locations')+'</p>';
   h+='<table class="pullsheet-table"><tr><th>Item</th><th>Location</th><th>Count</th>'+(pOn?'<th>Value</th>':'')+'</tr>';
   countedRows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+'</td><td>'+esc(r.loc||'')+'</td><td>'+r.counted+' '+esc(r.unit||'')+'</td>'+(pOn?('<td>'+(r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">no price</span>')+'</td>'):'')+'</tr>'; });
   h+='</table>';
-  if(pOn){ let tv=0,nc=0,np=0; countedRows.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else { np++; } }); h+='<p style="margin-top:8px"><b>Total value: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+')</span></p>'; }
-  if(off.length){
+  if(pOn){ let tv=0,nc=0,np=0; countedRows.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else { np++; } }); h+='<p style="margin-top:8px"><b>Total value: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+'; scanned things only)</span></p>'; }
+  const diffRows=off.map(function(r){return {name:r.name+(r.extra?' (not in list)':''),buddy:r.buddy,now:String(r.counted)};});
+  if(s.eomRedChoice==='zeroed')red.forEach(function(r){ diffRows.push({name:r.name+' (not scanned — set to 0 after the second check)',buddy:r.buddy,now:'0'}); });
+  if(diffRows.length){
     h+='<h4 style="margin:14px 0 4px">Differences (in Buddy vs counted)</h4><table class="pullsheet-table"><tr><th>Item</th><th>In Buddy</th><th>Counted</th></tr>';
-    off.forEach(function(r){ h+='<tr><td>'+esc(r.name)+(r.extra?' (not in list)':'')+'</td><td>'+r.buddy+'</td><td>'+r.counted+'</td></tr>'; });
+    diffRows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+'</td><td>'+r.buddy+'</td><td>'+esc(r.now)+'</td></tr>'; });
     h+='</table>';
   }
+  if(red.length&&s.eomRedChoice!=='zeroed'){
+    // The sheet must never claim a pending red thing already went to 0.
+    h+='<h4 style="margin:14px 0 4px">🔴 Not scanned — '+(s.eomRedChoice==='left'?'left at their old count on purpose':'still at their old count (NOT set to 0)')+'</h4><table class="pullsheet-table"><tr><th>Item</th><th>Location</th><th>Old count</th></tr>';
+    red.forEach(function(r){ h+='<tr><td>'+esc(r.name)+(!r.code?' (no code in Buddy)':'')+'</td><td>'+esc(r.loc||'')+'</td><td>'+r.buddy+' '+esc(r.unit||'')+'</td></tr>'; });
+    h+='</table>';
+  }
+  if(splitRows.length){
+    h+='<h4 style="margin:14px 0 4px">In two spots — left as they were</h4><table class="pullsheet-table"><tr><th>Item</th><th>Location</th><th>Old count</th></tr>';
+    splitRows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+'</td><td>'+esc(r.loc||'')+'</td><td>'+r.buddy+' '+esc(r.unit||'')+'</td></tr>'; });
+    h+='</table><p class="small">This count could not tell which spot each scan came from, so these were not changed.</p>';
+  }
+  h+=eomAlreadyZeroHTML(s.report)+eomCodelessHTML(s);
   h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:12px"><button type="button" class="primary" onclick="printPullSheet()">🖨️ Print / Save Sheet</button></div>';
   h+='<p class="small">Print it, or save it as a PDF from the print screen — the sheet is yours to hand in however your office takes it.</p></div>';
   document.getElementById('eomSheetWrap').innerHTML=h;

@@ -331,7 +331,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <section id="eom" class="card hidden">
 <h2>🗓️ End of Month</h2>
 <p class="small">A counting tool <b>just for the end of month</b>. Walk the shelves and scan each case — Buddy tallies as you go. When you finish, it compares what you counted against what's already in your list, shows you the differences, and builds your <b>end of month pull sheet</b>: the compiled count on one sheet you can print or save.</p>
-<p class="small"><b>Heads up:</b> this only works right if all your stock is already in Buddy first. Anything that was never entered can't be checked — it will show up as "scanned but not in your list."</p>
+<p class="small"><b>Heads up:</b> this works best if your stock is already in Buddy first. Anything that was never entered shows up as "scanned but not in your list" — and now you can add it right here in the count: tap <b>➕ Add this item</b> on its row, check the name and the item number off the box, and it goes in your list when you update the counts.</p>
 <div id="eomHome">
 <label>Location to count</label>
 <select id="eomLocation"></select>
@@ -340,6 +340,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <div id="eomRun" class="hidden">
 <div id="eomStatus" class="small" style="margin-top:8px"></div>
 <div id="eomScanList" style="margin-top:8px"></div>
+<div id="eomAddWrap" style="margin-top:8px"></div>
 <p class="small" id="eomTally" style="margin-top:8px"></p>
 <div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="startSessionBarcode('eomReader','eomStatus')">🔫 Scan Barcodes — Case After Case</button> <button type="button" class="primary" onclick="ibCamStart('eom')">📷 Take Photo — snap and move on</button> <button type="button" class="primary" onclick="sessionLoadPhotos('eom')">🖼️ Load Photos — several at once</button> <button type="button" class="secondary" onclick="ibCamDone('eom')">⏹ Done Scanning Photos</button></div>
 <p class="small" style="margin-top:6px">📷 <b>The camera keeps coming back:</b> after you tap <b>Use Photo</b>, it opens again for the next case — no tapping Take Photo over and over. Buddy reads the photos in the order you took them, even if you are faster than the reader. When you are finished, tap <b>Cancel</b> in the camera and you are back here (or tap Done Scanning Photos). If your phone will not reopen the camera by itself, Take Photo still works like always.</p>
@@ -440,7 +441,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.51</div>
+<div class="card small no-print">Version 28.52</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3443,6 +3444,18 @@ function scanInListTag(code){
   const locs=locsOfMatches(matches);
   return ' <span class="badge" style="background:#f8d7da;color:#842029">⚠ already in your list'+(locs.length?(' — also in: '+locs.map(esc).join(', ')):'')+'</span>';
 }
+// ── V28.52: End of Month can load anything, even items not in the list
+// yet. The item number is the identity (v28.51), so a row is "not in
+// your list" when no item carries its number; stripes alone never make
+// a row known. Known rows render exactly as they always have.
+function eomAddRowTag(e,i){
+  const s=scanSession; if(!s||s.mode!=='eom')return '';
+  if(e.eomAdd)return ' <span class="badge" style="background:#d1e7dd;color:#0f5132">➕ new — will be added to your list</span> <button type="button" class="secondary" onclick="eomAddStart('+i+')">✏️ Fix</button>';
+  const code=String(e.code||'').trim();
+  const known=!!(code&&(items||[]).some(function(x){ return String(x.barcode||'').trim()===code; }));
+  if(known)return '';
+  return ' <button type="button" class="primary" onclick="eomAddStart('+i+')">➕ Add this item</button>';
+}
 
 
 // ── V28.45 (Mary, Dec 16): the camera stays up. "Any bulk or scan back to
@@ -4071,7 +4084,7 @@ function scanEntriesHTML(){
     const bFlags=(s.mode==='bulk')?bulkEntryFlags(e):[];
     return '<div class="scanrow"'+(bFlags.length?' style="background:#f8d7da;border:2px solid #b02a37;border-radius:12px;padding:8px"':'')+'><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
       +'<input style="flex:1;min-width:110px" value="'+esc(e.name)+'" placeholder="Item name" onchange="scanEntryEdit('+i+',\'name\',this.value)" aria-label="Item name">'
-      +'<span class="small">'+(e.packText?esc(e.packText):'')+(e.upc?(' stripes '+esc(e.upc)):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
+      +'<span class="small">'+(e.packText?esc(e.packText):'')+(e.upc?(' stripes '+esc(e.upc)):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':'')+((typeof eomAddRowTag==='function')?eomAddRowTag(e,i):''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
       +(e.report?'<select style="flex:0 0 118px" onchange="scanEntryLoc('+i+',this)" aria-label="Location for this item">'+reportLocOptionsHTML(e.location)+'</select>':'')
       +(e.price!==undefined?'<span class="small" style="flex:0 0 auto">$</span><input type="number" min="0" step="0.01" inputmode="decimal" style="flex:0 0 64px" value="'+(e.price==null?'':e.price)+'" onchange="scanEntryPrice('+i+',this.value)" aria-label="Price for this item">':'')
       +(e.dup?'<b style="color:#b00020"> \u26a0 in the file twice \u2014 first one kept</b>':'')
@@ -4239,6 +4252,7 @@ function startEom(){
   document.getElementById('eomRun').classList.remove('hidden');
   document.getElementById('eomReport').innerHTML='';
   document.getElementById('eomSheetWrap').innerHTML='';
+  const eomAw0=document.getElementById('eomAddWrap'); if(eomAw0)eomAw0.innerHTML='';
   document.getElementById('eomStatus').textContent='Counting'+(scanSession.location?(' — '+scanSession.location):' — all locations')+'. Scan each case on the shelf.';
   renderScanSession();
 }
@@ -4256,6 +4270,7 @@ function readEomLabel(event){
 function finishEom(){
   if(ibCamStillReading('eom'))return;
   ibCamAuto.eom=false;
+  const eomAw=document.getElementById('eomAddWrap'); if(eomAw)eomAw.innerHTML='';
   const s=scanSession; if(!s)return;
   if(!s.entries.length)return alert('Scan at least one case first — or tap Cancel Count.');
   const loc=s.location||'';
@@ -4278,7 +4293,7 @@ function finishEom(){
     const state=split?'split':(wasScanned?'scanned':(it.qty>0?'red':'zero'));
     rows.push({id:it.id,name:it.name,code:c,loc:it.loc,unit:it.unit,buddy:it.qty,counted:state==='scanned'?counted[c]:null,price:it.price,extra:false,split:split,splitTotal:split?(counted[c]||0):0,state:state,upc:(c&&countedUpc[c])||''});
   });
-  order.forEach(function(code){ if(!seen[code]){ const e=s.entries.find(function(x){return String(x.code||'').trim()===code;}); rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],price:null,extra:true,split:false,splitTotal:0,state:'scanned',packSize:e?e.packSize:0,upc:countedUpc[code]||''}); } });
+  order.forEach(function(code){ if(!seen[code]){ const cand=s.entries.filter(function(x){return String(x.code||'').trim()===code;}); const e=cand.find(function(x){return x.eomAdd;})||cand[0]; rows.push({id:null,name:(e&&e.name)||'(no name read)',code:code,loc:loc,unit:'cases',buddy:0,counted:counted[code],price:null,extra:true,eomAdd:!!(e&&e.eomAdd),split:false,splitTotal:0,state:'scanned',packSize:e?e.packSize:0,upc:countedUpc[code]||''}); } });
   s.report=rows;
   s.eomReportKey=eomEntriesKey(s);
   s.eomPhase='compare';
@@ -4294,7 +4309,7 @@ function finishEom(){
   rows.forEach(function(r){
     const countedText=r.state==='scanned'?String(r.counted):(r.state==='red'?'<b>not scanned</b>':(r.state==='zero'?'not scanned (already 0)':'left as it was'));
     const mark=r.state==='scanned'?(r.buddy===r.counted?'✓':'⚠'):(r.state==='red'?'🔴':'—');
-    h+='<tr'+(r.state==='red'?' style="background:#f8d7da;color:#842029"':'')+'><td>'+esc(r.name)+(r.extra?' <span class="badge">not in your list</span>':'')+(!r.code&&!r.extra?' <span class="small">(no code in Buddy)</span>':'')+(r.state==='scanned'&&r.counted===0&&!r.extra?' <span class="small">(scanned, then set to 0)</span>':'')+'</td><td>'+r.buddy+'</td><td>'+countedText+'</td>'+(pOn?('<td>'+(r.state==='scanned'&&r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">—</span>')+'</td>'):'')+'<td>'+mark+'</td></tr>';
+    h+='<tr'+(r.state==='red'?' style="background:#f8d7da;color:#842029"':'')+'><td>'+esc(r.name)+(r.extra?' <span class="badge">not in your list</span>'+(r.eomAdd?' <span class="badge" style="background:#d1e7dd;color:#0f5132">➕ new — will be added to your list</span>':''):'')+(!r.code&&!r.extra?' <span class="small">(no code in Buddy)</span>':'')+(r.state==='scanned'&&r.counted===0&&!r.extra?' <span class="small">(scanned, then set to 0)</span>':'')+'</td><td>'+r.buddy+'</td><td>'+countedText+'</td>'+(pOn?('<td>'+(r.state==='scanned'&&r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">—</span>')+'</td>'):'')+'<td>'+mark+'</td></tr>';
   });
   h+='</table>';
   if(pOn){ let tv=0,nc=0,np=0; scanned.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else if(r.counted>0){ np++; } }); h+='<p style="margin-top:8px"><b>Total value counted: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' scanned item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+'; things not scanned are not in this total)</span></p>'; }
@@ -4305,7 +4320,7 @@ function finishEom(){
   document.getElementById('eomReport').innerHTML=h;
 }
 function eomEntriesKey(s){
-  return JSON.stringify((s&&s.entries||[]).map(function(e){return [String(e.code||'').trim(),String(e.name||''),Number(e.count||0),Number(e.packSize||0),String(e.upc||'')];}));
+  return JSON.stringify((s&&s.entries||[]).map(function(e){return [String(e.code||'').trim(),String(e.name||''),Number(e.count||0),Number(e.packSize||0),String(e.upc||''),e.eomAdd?1:0];}));
 }
 function eomStabilizeIds(){
   // Cloud/team sync rewrites any non-UUID item id the first time it runs.
@@ -4333,7 +4348,7 @@ function eomSnapshot(s){
 function eomCodelessEntries(s){ return (s&&s.entries||[]).filter(function(e){return !String(e.code||'').trim();}); }
 function eomCodelessHTML(s){
   const c=eomCodelessEntries(s); if(!c.length)return '';
-  return '<p class="small" style="color:#842029"><b>🔴 '+c.length+' scanned row'+(c.length===1?'':'s')+' had no code</b> ('+c.map(function(e){return esc(e.name||e.packText||'photo could not be read');}).join(', ')+'), so Buddy cannot save '+(c.length===1?'it':'them')+' to an item. Type the code into that row above and tap Finish &amp; Compare again, or leave it — it never blocks the rest of the save.</p>';
+  return '<p class="small" style="color:#842029"><b>🔴 '+c.length+' scanned row'+(c.length===1?'':'s')+' had no code</b> ('+c.map(function(e){return esc(e.name||e.packText||'photo could not be read');}).join(', ')+'), so Buddy cannot save '+(c.length===1?'it':'them')+' to an item. Type the code into that row above, or tap ➕ Add this item on its row, then tap Finish &amp; Compare again — or leave it; it never blocks the rest of the save.</p>';
 }
 function eomSplitHTML(rows){
   const splitRows=(rows||[]).filter(function(r){return r.state==='split';});
@@ -4386,6 +4401,60 @@ function applyEomCounts(){
   s.eomRedChoice=s.report.some(function(r){return r.state==='red';})?'pending':null;
   const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
   document.getElementById('eomReport').innerHTML=eomRedCheckHTML(s);
+}
+let eomAddTarget=null;
+function eomAddStart(i){
+  const s=scanSession; if(!s||s.mode!=='eom'||!s.entries[i])return;
+  const e=s.entries[i]; eomAddTarget=e;
+  const wrap=document.getElementById('eomAddWrap'); if(!wrap)return;
+  const loc=s.location||'';
+  wrap.innerHTML='<div class="card" style="margin-top:10px;background:#eef7ee;border:2px solid #198754">'
+    +'<b>➕ Add this item to your list</b>'
+    +'<p class="small">Check the name and the item number off the box. It goes in your list when you tap <b>💾 Update Buddy With These Counts</b> — counted <b>'+e.count+'</b> time'+(e.count===1?'':'s')+(loc?(' in <b>'+esc(loc)+'</b>'):'')+' in this count.</p>'
+    +'<label>Item name<input id="eomAddName" value="'+esc(e.name||'')+'" placeholder="Name off the box"></label>'
+    +'<label>Item number (printed on the box)<input id="eomAddCode" value="'+esc(e.code||'')+'" placeholder="Item number"></label>'
+    +((e.upc&&e.upc!==e.code)?('<p class="small">Box stripes read: <b>'+esc(e.upc)+'</b> — the item number is what counts; if Buddy can, it will remember these stripes on the new item too.</p>'):'')
+    +'<p class="small" id="eomAddMsg" style="color:#842029"></p>'
+    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="eomAddConfirm()">✓ Add this item</button> <button type="button" class="secondary" onclick="eomAddCancel()">Not now</button></div></div>';
+  const nm=document.getElementById('eomAddName'); if(nm&&nm.focus)nm.focus();
+  if(wrap.scrollIntoView)wrap.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function eomAddCancel(){ eomAddTarget=null; const w=document.getElementById('eomAddWrap'); if(w)w.innerHTML=''; }
+function eomAddConfirm(){
+  const s=scanSession; if(!s||s.mode!=='eom'||!eomAddTarget||s.entries.indexOf(eomAddTarget)<0)return;
+  const e=eomAddTarget;
+  const nameEl=document.getElementById('eomAddName'), codeEl=document.getElementById('eomAddCode'), msg=document.getElementById('eomAddMsg');
+  const name=reviewCleanName(String(nameEl?nameEl.value:'').trim());
+  const code=String(codeEl?codeEl.value:'').trim();
+  const say=function(t){ if(msg)msg.textContent=t; };
+  if(!name)return say('It needs the name off the box — type that in first.');
+  if(!code)return say('It needs the item number printed on the box — type that in. The stripes number alone cannot start a new item.');
+  const st=document.getElementById('eomStatus');
+  const known=(items||[]).find(function(x){ return String(x.barcode||'').trim()===code; });
+  if(known){
+    // The number was in her list all along: this row counts as that
+    // item, exactly like typing the number into the row -- never a
+    // second copy of it.
+    e.code=code; e.name=reviewCleanName(String(known.name||name)); e.eomAdd=false; e.warn=false; e.codeWarn=false; e.nameWarn=false;
+    eomAddCancel(); renderScanSession();
+    if(st)st.textContent='That item number is already in your list — '+e.name+'. This row counts as that item now. Keep scanning.';
+    return;
+  }
+  e.code=code; e.name=name; e.eomAdd=true; e.warn=false; e.codeWarn=false; e.nameWarn=false;
+  // One row per new number, like every other End of Month row: if she
+  // already scanned this same new box another way (stripes first, say),
+  // the tallies join up -- the item is still created only once.
+  const other=s.entries.find(function(x){ return x!==e&&String(x.code||'').trim()===code; });
+  if(other){
+    other.count+=e.count;
+    if(!other.name)other.name=name;
+    other.eomAdd=true; other.warn=false; other.codeWarn=false; other.nameWarn=false;
+    if(!other.upc&&e.upc)other.upc=e.upc;
+    if(!other.packSize&&e.packSize)other.packSize=e.packSize;
+    s.entries.splice(s.entries.indexOf(e),1);
+  }
+  eomAddCancel(); renderScanSession();
+  if(st)st.textContent='✓ '+name+' — new item. It goes in your list, counted '+(other?other.count:e.count)+', when you tap Update Buddy With These Counts. Keep scanning.';
 }
 function eomRedCheckHTML(s){
   const rows=s.report||[];
@@ -4462,7 +4531,7 @@ function buildPullSheet(){
   let h='<div class="card" style="margin-top:10px"><h3 style="margin-top:0">🧾 End of Month Pull Sheet</h3>';
   h+='<p class="small">'+esc(biz)+' • Counted: '+today+(s.location?(' • Location: '+esc(s.location)):' • All locations')+'</p>';
   h+='<table class="pullsheet-table"><tr><th>Item</th><th>Location</th><th>Count</th>'+(pOn?'<th>Value</th>':'')+'</tr>';
-  countedRows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+'</td><td>'+esc(r.loc||'')+'</td><td>'+r.counted+' '+esc(r.unit||'')+'</td>'+(pOn?('<td>'+(r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">no price</span>')+'</td>'):'')+'</tr>'; });
+  countedRows.forEach(function(r){ h+='<tr><td>'+esc(r.name)+(r.extra?' (new)':'')+'</td><td>'+esc(r.loc||'')+'</td><td>'+r.counted+' '+esc(r.unit||'')+'</td>'+(pOn?('<td>'+(r.price!=null?fmtMoney(r.price*r.counted):'<span class="small">no price</span>')+'</td>'):'')+'</tr>'; });
   h+='</table>';
   if(pOn){ let tv=0,nc=0,np=0; countedRows.forEach(function(r){ if(r.price!=null){ tv+=r.price*r.counted; nc++; } else { np++; } }); h+='<p style="margin-top:8px"><b>Total value: '+fmtMoney(tv)+'</b> <span class="small">('+nc+' item'+(nc===1?'':'s')+' with a price'+(np?('; '+np+' counted item'+(np===1?'':'s')+' had no price, so '+(np===1?'it is':'they are')+' not in the total'):'')+'; scanned things only)</span></p>'; }
   const diffRows=off.map(function(r){return {name:r.name+(r.extra?' (not in list)':''),buddy:r.buddy,now:String(r.counted)};});

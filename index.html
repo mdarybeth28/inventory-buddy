@@ -441,7 +441,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.53</div>
+<div class="card small no-print">Version 28.55</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -622,7 +622,7 @@ function change(id,delta){
  if(quick && !quick.classList.contains('hidden')) renderQuick();
  requestAnimationFrame(()=>window.scrollTo(0,y));
 }
-function removeItem(id){if(window.ibGate&&ibGate('removeItem',id))return;if(confirm('Delete this item?')){items=items.filter(i=>String(i.id)!==String(id));persist();}}
+function removeItem(id){if(window.ibGate&&ibGate('removeItem',id))return;if(confirm('Delete this item?')){if(typeof buddyNoteDeleted==='function')buddyNoteDeleted(id);items=items.filter(i=>String(i.id)!==String(id));persist();}}
 let splitLocMap={};
 function itemLocKey(i){const c=i.barcode?String(i.barcode).trim():'';if(c)return 'c:'+c;return 'n:'+(i.name?String(i.name).trim().toLowerCase():'');}
 function buildSplitLocMap(){const m={};items.forEach(function(x){const loc=x.location?String(x.location).trim():'';if(!loc)return;const k=itemLocKey(x);if(k==='n:')return;if(!m[k])m[k]=[];const dup=m[k].some(function(l){return l.toLowerCase()===loc.toLowerCase();});if(!dup)m[k].push(loc);});return m;}
@@ -633,7 +633,7 @@ function itemHTML(i){
  const totalUnits=pack>0 ? Math.max(0,Number(i.qty)||0)*pack : null;
  const qtyText=Number.isInteger(Number(i.qty))?Number(i.qty):Number(i.qty).toFixed(2).replace(/\.00$/,'');
  const rev=reviewMarkerOf(i);
- return `<div class="item"${rev?' style="background:#f8d7da;border:2px solid #b02a37"':''}>${rev?`<div style="color:#842029;font-weight:bold">🔴 ${rev.kind==='TWO SPOTS'?'In two spots — check where this belongs':(rev.kind==='CHECK NAME'?'Name did not read right — check this one':'Code did not read right — check this one')}${rev.box?` (box ${rev.box} in that bulk run)`:''}</div>`:''}<div class="row"><div><b>${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${i.chemical?` <span class="badge" style="background:#fff3cd;color:#664d03">🧪 Chemical</span>`:''}${splitLocBadge(i)}</div>
+ return `<div class="item"${rev?' style="background:#f8d7da;border:2px solid #b02a37"':''}>${rev?`<div style="color:#842029;font-weight:bold">🔴 ${rev.kind==='TWO SPOTS'?'In two spots — check where this belongs':(rev.kind==='CHECK NAME'?'Name did not read right — check this one':'Code did not read right — check this one')}${rev.box?` (box ${rev.box} in that bulk run)`:''}</div>`:''}<div class="row"><div><b style="cursor:pointer;text-decoration:underline" onclick="viewItem('${i.id}')" title="Tap to look at this item">${esc(i.name)}</b><div><span class="badge">${esc(i.cat)}</span> <span class="badge">${esc(i.unit)}</span>${i.location?` <span class="badge">${esc(i.location)}</span>`:''}${i.chemical?` <span class="badge" style="background:#fff3cd;color:#664d03">🧪 Chemical</span>`:''}${splitLocBadge(i)}</div>
  <div class="${low?'low':'good'}">${low?'⚠️ LOW STOCK':'✓ In stock'} — ${qtyText} ${esc(i.unit)} <span class="small">(minimum ${i.min})</span></div>
  ${totalUnits!==null?`<div class="small">≈ ${Number.isInteger(totalUnits)?totalUnits:totalUnits.toFixed(1)} individual units remaining</div>`:''}
  ${low&&i.orderQty?`<div class="small">Suggested order: <b>${i.orderQty} ${esc(i.unit)}</b></div>`:''}${i.barcode?`<div class="small">Item #: ${esc(i.barcode)}</div>`:''}${i.upc?`<div class="small">Stripes barcode: ${esc(i.upc)}</div>`:''}${pack>0?`<div class="small">Items per package: ${esc(pack)} units per ${esc(i.unit)}</div>`:''}${(typeof pricesOn==='function'&&pricesOn())?(itemPrice(i)!=null?`<div class="small">Price: ${fmtMoney(itemPrice(i))} · On hand ≈ ${fmtMoney(itemPrice(i)*(Number(i.qty)||0))}</div>`:`<div class="small">No price set</div>`):''}${i.supplierId?`<div class="small">Supplier: ${esc(getSupplierName(i.supplierId))}</div>`:''}</div>
@@ -676,9 +676,57 @@ function useItems(id){
  return true;   // V28.51: a count really moved (Cancel above returns false)
 }
 function list(data){splitLocMap=buildSplitLocMap();return data.length?data.map(itemHTML).join(''):'<p class="small">Nothing here yet.</p>'}
+// ── V28.55 (Mary, Dec 18): "I can't just look at items or delete
+// those." Tapping an item's name now opens a plain LOOK at it --
+// the number, the stripes, the pack, and what is on hand in every
+// spot -- with no editing fields in the way. Edit stays one tap
+// away, and the owner's Delete sits there too (same button, same
+// PIN gate, same confirm as the card's Delete).
+function viewItem(id){
+ const x=items.find(function(i){return String(i.id)===String(id);});
+ if(!x)return;
+ let ov=document.getElementById('ibItemView');
+ if(!ov){ ov=document.createElement('div'); ov.id='ibItemView'; document.body.appendChild(ov); }
+ ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto';
+ const pack=Number(x.packSize)||0;
+ const key=itemLocKey(x);
+ const spots=items.filter(function(y){return itemLocKey(y)===key;});
+ let spotsHTML='';
+ if(spots.length>1){ spotsHTML='<p class="small" style="margin:8px 0 0"><b>On hand by spot:</b><br>'+spots.map(function(y){return esc(y.location||'No location')+' \u2014 '+(Number(y.qty)||0)+' '+esc(y.unit||'');}).join('<br>')+'</p>'; }
+ else { spotsHTML='<p class="small" style="margin:8px 0 0">On hand: <b>'+(Number(x.qty)||0)+' '+esc(x.unit||'')+'</b>'+(x.location?(' in <b>'+esc(x.location)+'</b>'):'')+'</p>'; }
+ ov.innerHTML='<div class="card" style="max-width:520px;width:100%;margin-top:24px;background:#fff">'
+  +'<h3 style="margin:4px 0 6px">'+esc(reviewCleanName(x.name||''))+'</h3>'
+  +'<p class="small" style="margin:4px 0">Item #: <b>'+esc(x.barcode||'\u2014')+'</b></p>'
+  +(x.upc?'<p class="small" style="margin:4px 0">Stripes barcode: <b>'+esc(x.upc)+'</b></p>':'')
+  +'<p class="small" style="margin:4px 0">Location: <b>'+esc(x.location||'No location')+'</b></p>'
+  +spotsHTML
+  +(pack?'<p class="small" style="margin:8px 0 0">Pack size: <b>'+pack+' units per '+esc(x.unit||'')+'</b></p>':'')
+  +'<div class="row no-print" style="flex-wrap:wrap;margin-top:12px"><button type="button" class="secondary" onclick="hideItemView();editItem(\''+String(x.id)+'\')">\u270F\uFE0F Edit</button> <button type="button" class="danger owner-act" onclick="hideItemView();removeItem(\''+String(x.id)+'\')">Delete</button> <button type="button" class="primary" onclick="hideItemView()">Close</button></div>'
+  +'</div>';
+ ov.onclick=function(ev){ if(ev.target===ov)hideItemView(); };
+}
+function hideItemView(){ const ov=document.getElementById('ibItemView'); if(ov&&ov.remove)ov.remove(); }
+// ── V28.55: My Inventory stands in location order -- a heading for
+// each place, in the order the places already appear everywhere
+// else in Buddy (allLocationNames), and the items keep their own
+// order inside each place. Searching and the red-ones filter run
+// before this, exactly as before, and the low-stock list below
+// keeps the plain list.
+function listByLocation(data){
+ if(!data||!data.length)return '<p class="small">Nothing here yet.</p>';
+ splitLocMap=buildSplitLocMap();
+ const groups=new Map();
+ data.forEach(function(i){ const loc=String(i.location||'').trim(); const k=loc.toLowerCase(); if(!groups.has(k))groups.set(k,{label:loc,items:[]}); groups.get(k).items.push(i); });
+ const order=[]; try{ allLocationNames().forEach(function(n){ order.push(String(n).trim()); }); }catch(e){}
+ let h=''; const done=new Set();
+ const emit=function(g){ h+='<h3 style="margin:14px 0 6px">\uD83D\uDCCD '+esc(g.label||'No location')+'</h3>'+g.items.map(itemHTML).join(''); };
+ order.forEach(function(n){ const k=n.toLowerCase(); const g=groups.get(k); if(!g||done.has(k))return; done.add(k); emit(g); });
+ groups.forEach(function(g,k){ if(done.has(k))return; done.add(k); emit(g); });
+ return h;
+}
 function render(){
  applyPriceVisibility();
- const sq=(document.getElementById('searchBox')?.value||'').toLowerCase().trim(); const shown=sq?items.filter(i=>String(i.name||'').toLowerCase().includes(sq)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(sq)||String(i.location||'').toLowerCase().includes(sq)):items; inventoryList.innerHTML=reviewBannerHTML()+list(shown);
+ const sq=(document.getElementById('searchBox')?.value||'').toLowerCase().trim(); const shown=sq?items.filter(i=>String(i.name||'').toLowerCase().includes(sq)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(sq)||String(i.location||'').toLowerCase().includes(sq)):items; inventoryList.innerHTML=reviewBannerHTML()+listByLocation(shown);
  const low=items.filter(i=>Number(i.min)>0 && Number(i.qty)<=Number(i.min));lowList.innerHTML=list(low);
  const orderBox=document.getElementById('orderList'); if(orderBox) orderBox.innerHTML=low.length?low.map(i=>`<div class="item"><b>${esc(i.name)}</b> — order <b>${i.orderQty||'needed'}</b> ${esc(i.unit)} <span class="small">(${i.cat})</span></div>`).join(''):'<p class="small">Nothing needs ordering.</p>';
  document.getElementById('statItems').textContent=items.length;
@@ -1958,7 +2006,7 @@ function backup(){
 }
 function restore(e){
  const f=e.target.files[0];if(!f)return;const r=new FileReader();
- r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d))throw 0;items=d;persist();alert('Inventory restored!')}catch{alert('That backup could not be restored.')}};
+ r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d))throw 0;items=d;if(typeof buddyForceNextSave==='function')buddyForceNextSave();persist();alert('Inventory restored!')}catch{alert('That backup could not be restored.')}};
  r.readAsText(f);
 }
 function sortedItemsForSheet(){
@@ -2944,11 +2992,110 @@ function ensureCloudIds(){
  orderHistory=(orderHistory||[]).map(o=>{const found=items.find(i=>String(i.id)===String(o.itemId));if(found)o.itemId=String(found.id);return o;});
  localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));
 }
+// ── V28.55 (Mary, Dec 18, count day): two phones counting at the
+// same time must not be able to write over each other. The owner's
+// save used to replace the whole cloud list with this phone's
+// copy, and a helper's save upserted this phone's whole screen --
+// so whoever saved second erased the first phone's new items and
+// counts. Now every save pulls the cloud list first and merges it
+// with this phone's list, against the base (the cloud list as this
+// phone last saw it, at load or after its last good save):
+//   - an item the other phone added since then SURVIVES;
+//   - an item this phone did not touch takes the cloud's values;
+//   - an item this phone counted or edited keeps this phone's;
+//   - an item this phone deleted on purpose stays deleted
+//     (tombstones, kept in localStorage so they survive a reload);
+//   - if the other phone deleted an item this phone counted, the
+//     delete wins, the count is dropped, and a plain line says so
+//     after the save -- never silent.
+// If the cloud cannot be read, the save does not happen at all:
+// no stale copy ever writes over the other phone's work, and the
+// counts stay right here on this phone's screen.
+let buddyBaseItems=null;
+let buddyMergeNote='';
+let buddyPendingDeletes=[];
+let buddyForceReplace=false;
+function buddyItemSig(i){
+ if(!i)return '';
+ return JSON.stringify([String(i.name||''),String(i.cat||i.Category||''),String(i.location||''),String(i.unit||''),Number(i.packSize)||0,Number(i.qty)||0,Number(i.min)||0,Number(i.orderQty)||0,String(i.barcode||''),String(i.upc||''),(i.price===null||i.price===undefined||i.price==='')?null:Number(i.price),!!i.chemical,String(i.supplierId||'')]);
+}
+function buddyCloneItems(list){ try{ return JSON.parse(JSON.stringify(list||[])); }catch(e){ return []; } }
+function buddySetBase(list){ buddyBaseItems=(list===null)?null:buddyCloneItems(list); }
+function buddyDeletedIds(){ try{ return new Set(JSON.parse(localStorage.getItem('inventoryBuddyDeletedIds')||'[]').map(String)); }catch(e){ return new Set(); } }
+function buddyNoteDeleted(id){ try{ const st=buddyDeletedIds(); st.add(String(id)); localStorage.setItem('inventoryBuddyDeletedIds',JSON.stringify(Array.from(st))); }catch(e){} }
+function buddyForgetDeleted(ids){ try{ const st=buddyDeletedIds(); (ids||[]).forEach(function(id){ st.delete(String(id)); }); localStorage.setItem('inventoryBuddyDeletedIds',JSON.stringify(Array.from(st))); }catch(e){} }
+function buddyForceNextSave(){ buddyForceReplace=true; buddyBaseItems=null; try{ localStorage.removeItem('inventoryBuddyDeletedIds'); }catch(e){} }
+function buddyDroppedNote(dropped){
+ if(!dropped||!dropped.length)return '';
+ if(dropped.length===1)return 'One thing you counted \u2014 '+dropped[0]+' \u2014 was deleted on the other phone while you were counting, so its count was not saved.';
+ return dropped.length+' things you counted were deleted on the other phone while you were counting, so their counts were not saved.';
+}
+function buddyMergeItems(baseList,localList,cloudList,deletedIds){
+ const base=new Map(), local=new Map(), cloud=new Map();
+ (baseList||[]).forEach(function(i){ if(i&&i.id!==null&&i.id!==undefined)base.set(String(i.id),i); });
+ (localList||[]).forEach(function(i){ if(i&&i.id!==null&&i.id!==undefined)local.set(String(i.id),i); });
+ (cloudList||[]).forEach(function(i){ if(i&&i.id!==null&&i.id!==undefined)cloud.set(String(i.id),i); });
+ const gone=deletedIds||new Set();
+ const out=[], dropped=[], deleteIds=[];
+ const usedLocal=new Set(), usedCloud=new Set();
+ (localList||[]).forEach(function(li){
+  if(!li||li.id===null||li.id===undefined)return; const id=String(li.id);
+  if(gone.has(id)||usedLocal.has(id))return; usedLocal.add(id);
+  const b=base.get(id), c=cloud.get(id);
+  if(c){ usedCloud.add(id);
+   if(!b){ out.push(li); return; }
+   if(buddyItemSig(li)!==buddyItemSig(b)){ out.push(li); return; }
+   out.push(c); return;
+  }
+  if(b){ if(buddyItemSig(li)!==buddyItemSig(b))dropped.push(String(li.name||'an item')); return; }
+  out.push(li);
+ });
+ (cloudList||[]).forEach(function(ci){
+  if(!ci||ci.id===null||ci.id===undefined)return; const id=String(ci.id);
+  if(usedCloud.has(id)||gone.has(id))return;
+  const b=base.get(id);
+  if(b&&!local.has(id))return;
+  if(!b){
+   const code=String(ci.barcode||'').trim();
+   const twin=code?(localList||[]).find(function(li){ return li&&li.id!==null&&li.id!==undefined&&!base.has(String(li.id))&&!gone.has(String(li.id))&&String(li.barcode||'').trim()===code; }):null;
+   if(twin){ deleteIds.push(id); return; }
+  }
+  out.push(ci);
+ });
+ gone.forEach(function(id){ if(cloud.has(id)&&deleteIds.indexOf(id)<0)deleteIds.push(id); });
+ return {items:out,dropped:dropped,deleteIds:deleteIds};
+}
+function buddyItemsFromRows(rows,localItems){
+ const localUpc={}, localPrice={}, localChem={};
+ (localItems||[]).forEach(function(x){ if(!x)return; if(x.upc)localUpc[String(x.id)]=x.upc; if(x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x.chemical)localChem[String(x.id)]=true; });
+ return (rows||[]).map(function(i){ return {id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}; });
+}
+async function buddyMergeBeforeSave(ownerId){
+ if(buddyForceReplace){ buddyForceReplace=false; buddyPendingDeletes=[]; buddyMergeNote=''; return true; }
+ let rows=null;
+ try{
+  const r=await inventoryBuddySupabase.from('inventory_items').select('*').eq('user_id',ownerId);
+  if(r.error)throw r.error;
+  rows=r.data||[];
+ }catch(e){ return false; }
+ const cloudItems=buddyItemsFromRows(rows,items);
+ const m=buddyMergeItems(buddyBaseItems||[],items,cloudItems,buddyDeletedIds());
+ buddyMergeNote=buddyDroppedNote(m.dropped);
+ buddyPendingDeletes=m.deleteIds;
+ const changed=JSON.stringify(m.items)!==JSON.stringify(items);
+ items=m.items;
+ if(changed){ try{ localStorage.setItem('inventoryBuddyV2',JSON.stringify(items)); }catch(e){} if(typeof render==='function')render(); }
+ return true;
+}
 function scheduleCloudSync(){if(!cloudReady)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>syncToCloud(),500);}
 async function syncToCloud(allowEmpty){
  if(!cloudReady||cloudSyncBusy)return;const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;cloudSyncBusy=true;
  try{
   ensureCloudIds();
+  // V28.55: pull the cloud list and merge BEFORE anything is
+  // replaced. If the cloud cannot be read, save NOTHING -- a stale
+  // copy must never write over the other phone's counts.
+  if(!await buddyMergeBeforeSave(user.id)){ cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); return; }
   // V26 GUARD: an automatic sync may never take the cloud from non-empty
   // to empty. A silent empty cloud read (or a lost session) once wiped a
   // list this way. Only the human pressing Sync Now may empty the cloud,
@@ -2977,7 +3124,7 @@ async function syncToCloud(allowEmpty){
    if(upFull.error){ const stLegacy={user_id:user.id,business_name:stFull.business_name,business_type:stFull.business_type,updated_at:stFull.updated_at}; const upLegacy=await inventoryBuddySupabase.from('user_settings').upsert(stLegacy); if(upLegacy.error)throw upLegacy.error; }
   }
   if(snapshots.length){const rows=[];snapshots.forEach(s=>{(s.items||[]).forEach(x=>{const found=items.find(i=>String(i.id)===String(x.id));if(found)rows.push({user_id:user.id,inventory_item_id:String(found.id),inventory_month:s.month+'-01',quantity:Number(x.qty)||0});});});if(rows.length){const {error}=await inventoryBuddySupabase.from('monthly_inventory').insert(rows);if(error)throw error;}}
-  cloudStatus('☁️ Synced to the cloud',true);
+  buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'☁️ Synced to the cloud',true); buddyMergeNote='';
  }catch(err){console.error('Cloud sync error',err);cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error'));}finally{cloudSyncBusy=false;}
 }
 function saveGoodBackup(ownerEmail){try{if(!items||!items.length)return;const b={at:new Date().toISOString(),owner:String(ownerEmail||'').toLowerCase(),items:items,suppliers:suppliers,orderedItems:orderedItems,orderHistory:orderHistory,snapshots:snapshots};localStorage.setItem('inventoryBuddyBackupV1',JSON.stringify(b));}catch(e){}}
@@ -3010,7 +3157,7 @@ async function loadCloudData(){
    if(bk){items=bk.items;suppliers=bk.suppliers||[];orderedItems=bk.orderedItems||[];orderHistory=bk.orderHistory||[];snapshots=bk.snapshots||[];
     localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));
     try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}
-    cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();cloudStatus('☁️ Connected — the cloud copy looked empty, so I kept your last good list ('+bk.items.length+' items, saved '+String(bk.at).slice(0,10)+'). It will re-save to the cloud as you work.',true);scheduleCloudSync();return;}
+    cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();cloudStatus('☁️ Connected — the cloud copy looked empty, so I kept your last good list ('+bk.items.length+' items, saved '+String(bk.at).slice(0,10)+'). It will re-save to the cloud as you work.',true);buddySetBase([]);scheduleCloudSync();return;}
   }
   suppliers=cloudSuppliers.map(s=>({id:s.id,name:s.name,contact:s.contact||''}));
   const localUpc={}; const localPrice={}; const localChem={}; (items||[]).forEach(function(x){ if(x&&x.upc)localUpc[String(x.id)]=x.upc; if(x&&x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x&&x.chemical)localChem[String(x.id)]=true; }); items=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}));
@@ -3019,7 +3166,7 @@ async function loadCloudData(){
   if(ur.data&&typeof ur.data.show_prices==='boolean'){ showPrices=ur.data.show_prices; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} }
   const byMonth={};(mr.data||[]).forEach(r=>{const month=String(r.inventory_month||'').slice(0,7);(byMonth[month] ||= []).push(r);});snapshots=Object.keys(byMonth).sort().reverse().map(month=>({month,savedAt:new Date().toISOString(),items:byMonth[month].map(r=>{const i=items.find(x=>String(x.id)===String(r.inventory_item_id));return i?{id:i.id,name:i.name,unit:i.unit,cat:i.cat,qty:Number(r.quantity)||0,barcode:i.barcode||''}:null;}).filter(Boolean)}));
   localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));if(business)localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));else localStorage.removeItem('inventoryBuddyBusiness');
-  cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}saveGoodBackup(user.email);cloudStatus('☁️ Connected — your phone and computer can share this inventory.',true);
+  cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}buddySetBase(items);saveGoodBackup(user.email);cloudStatus('☁️ Connected — your phone and computer can share this inventory.',true);
  }catch(err){console.error('Cloud load error',err);cloudReady=false;cloudStatus('Could not connect to cloud: '+(err?.message||'unknown error'));}
 }
 function updateAuthUI(user){const form=document.getElementById('authForm'),box=document.getElementById('signedInBox'),email=document.getElementById('cloudEmail'),passwordForm=document.getElementById('passwordChangeForm');if(user){form?.classList.add('hidden');box?.classList.remove('hidden');if(email)email.textContent=user.email||'your account';}else{document.body.classList.remove('authenticated');form?.classList.remove('hidden');box?.classList.add('hidden');passwordForm?.classList.add('hidden');}}
@@ -3207,6 +3354,7 @@ async function loadTeamData(){
     snapshots=Object.keys(byMonth).sort().reverse().map(month=>({month,savedAt:new Date().toISOString(),items:byMonth[month].map(r=>{const i=items.find(x=>String(x.id)===String(r.inventory_item_id));return i?{id:i.id,name:i.name,unit:i.unit,cat:i.cat,qty:Number(r.quantity)||0,barcode:i.barcode||''}:null;}).filter(Boolean)}));
     try{localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));if(business)localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));}catch(e){}
     cloudReady=true;
+    buddySetBase(items);
     document.body.classList.add('authenticated','team-mode');
     document.getElementById('authForm')?.classList.add('hidden');
     document.getElementById('signedInBox')?.classList.add('hidden');
@@ -3226,11 +3374,19 @@ async function teamSync(){
   try{
     ensureCloudIds();
     const owner=ctx.ownerId;
+    // V28.55: same merge as the owner's save -- pull the cloud list
+    // first, so this phone's upsert cannot write its stale counts
+    // over the other phone's work. No cloud read, no save.
+    if(!await buddyMergeBeforeSave(owner)){ cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); return; }
     if(items.length){
       const rows=items.map(function(i){return {id:String(i.id),user_id:owner,name:String(i.name||''),category:String(i.cat||i.Category||'Other'),location:String(i.location||''),package_type:String(i.unit||'cases'),items_per_package:Number(i.packSize)||1,quantity:Number(i.qty)||0,minimum_stock:Number(i.min)||0,normal_order_quantity:Number(i.orderQty)||0,barcode:i.barcode?String(i.barcode):null,supplier_id:i.supplierId?String(i.supplierId):null,upc:i.upc?String(i.upc):null};});
       const {error}=await inventoryBuddySupabase.from('inventory_items').upsert(rows);
       if(error)throw error;
     }
+    // V28.55: rows the merge said must go -- an item this phone
+    // deleted on purpose, or the cloud's copy of an item this phone
+    // started too -- are really deleted, so no save brings them back.
+    if(buddyPendingDeletes.length){ const {error:delErr}=await inventoryBuddySupabase.from('inventory_items').delete().eq('user_id',owner).in('id',buddyPendingDeletes); if(delErr)throw delErr; buddyPendingDeletes=[]; }
     const {data:ordRows}=await inventoryBuddySupabase.from('ordered_items').select('inventory_item_id');
     const haveOrd=new Set((ordRows||[]).map(x=>String(x.inventory_item_id)));
     const newOrd=orderedItems.filter(id=>!haveOrd.has(String(id)));
@@ -3244,7 +3400,7 @@ async function teamSync(){
       newHist.forEach(o=>{pushedSet.add(String(o.itemId||'')+'|'+String(o.orderedAt||'')+'|'+String(o.quantity||0)+'|'+String(o.name||''));});
       try{localStorage.setItem('ibTeamHistKeys',JSON.stringify(Array.from(pushedSet).slice(-500)));}catch(e){}
     }
-    cloudStatus('\u2601\uFE0F Team counts saved',true);
+    buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'\u2601\uFE0F Team counts saved',true); buddyMergeNote='';
   }catch(err){console.error('Team sync error',err);cloudStatus('Team sync needs attention: '+(err?.message||'unknown error'));}
   finally{cloudSyncBusy=false;}
 }
@@ -3595,6 +3751,7 @@ async function ibReadQueuedPhoto(job){
     // line as a red box (bulk beeps and numbers it; type the code/name into
     // the row, or retake that one case).
     const bad={code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true};
+    bad.photoFile=job.file; // V28.54: the red row keeps its photo for the session -- see it, or read it again, right on the row
     if(job.mode==='bulk')bad.scanLocation=job.location;
     const entry=scanSessionAdd(bad);
     if(status)status.textContent='🔴 One photo could not be read'+(entry&&entry.scanOrder?(' — it is red box '+entry.scanOrder+' in the list'):' — it is the red row in the list')+', so nothing went missing. Type its code and name into that row, or retake that one case.'+(failed?(' ('+failed+')'):'')+more;
@@ -4026,6 +4183,66 @@ function bulkDoubleBeep(){
     });
   }catch(e){}
 }
+// ── V28.54 (Mary, Dec 18, still counting): three notes from the
+// floor. "Save the photos when red" -- a photo Buddy could not read
+// now stays ON its red row for the whole session: See the photo shows
+// the label itself, Read it again re-reads the kept photo. The photo
+// never goes onto a saved item. "Beep when get a not read right" --
+// End of Month gets Bulk's v28.44 double beep on the same kind of
+// row: a read that landed needing a second look (check the code,
+// check the name, a photo that would not read). A clean read stays
+// quiet, even of a brand-new item -- that is the Add-this-item path,
+// not a bad read. "A way to discard if we don't want the load it
+// did" -- every row a scan or a load put in this session carries
+// Discard: one tap, the row is gone, the tally fixed in the same
+// breath, and nothing already saved is ever touched.
+function eomEntryNeedsLook(e){
+  return !!(e&&(e.warn||e.codeWarn||e.nameWarn));
+}
+function ibViewSessionPhoto(i){
+  const s=scanSession; if(!s||!s.entries[i]||!s.entries[i].photoFile)return;
+  const e=s.entries[i];
+  if(!e.photoUrl){ try{ e.photoUrl=URL.createObjectURL(e.photoFile); }catch(err){} }
+  if(!e.photoUrl)return;
+  let ov=document.getElementById('ibPhotoView');
+  if(!ov){ ov=document.createElement('div'); ov.id='ibPhotoView'; document.body.appendChild(ov); }
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;overflow:auto';
+  ov.innerHTML='<img src="'+e.photoUrl+'" alt="The photo Buddy could not read" style="max-width:100%;max-height:74%;border-radius:12px;background:#fff">'
+    +'<p style="color:#fff;text-align:center;margin:12px 0;max-width:520px">This is the photo on that red row. Read the item number and name off it and type them into the row — or let Buddy try reading it again.</p>'
+    +'<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button type="button" class="primary" onclick="ibHideSessionPhoto();ibRetrySessionPhoto('+i+')">↻ Read it again</button> <button type="button" class="secondary" onclick="ibHideSessionPhoto()">Close</button></div>';
+}
+function ibHideSessionPhoto(){ const ov=document.getElementById('ibPhotoView'); if(ov&&ov.remove)ov.remove(); }
+async function ibRetrySessionPhoto(i){
+  const s=scanSession; if(!s||!s.entries[i]||!s.entries[i].photoFile)return;
+  const e=s.entries[i], file=e.photoFile;
+  const status=ibCamStatusEl(s.mode);
+  if(status)status.textContent='Reading that photo again...';
+  let info=null;
+  try{ info=await fastScanPhoto(file,status); }catch(err){}
+  if(scanSession!==s||s.entries.indexOf(e)<0)return; // session moved on, or the row was discarded while it read
+  if(info&&(info.code||info.description||info.upc)){
+    if(s.mode==='bulk')info.scanLocation=(e.location!==undefined?e.location:'');
+    s.entries.splice(s.entries.indexOf(e),1);
+    scanSessionAdd(info);
+    if(status)status.textContent='✓ Read it this time: '+(info.description||info.code||'case')+' — the red row is replaced. Check it in the list.';
+  }else{
+    bulkDoubleBeep();
+    if(status)status.textContent='🔴 That photo still would not read. It stays right on the red row — tap 📷 See the photo and type the code and name into the row.';
+  }
+  renderScanSession();
+}
+function scanEntryDiscard(i){
+  const s=scanSession; if(!s||!s.entries[i]||!s.entries[i].fromLoad)return;
+  if(s.mode==='eom'&&s.eomPhase==='saved'){
+    // Those counts are already in the list; a session row cannot take
+    // one back. Scan More starts a fresh pass, where Discard is back.
+    const st=document.getElementById('eomStatus');
+    if(st)st.textContent='Those counts are already saved in your list, so a row here cannot take one back. Tap 👀 Go Check / Scan More to keep counting.';
+    return;
+  }
+  s.entries.splice(i,1);
+  renderScanSession(); // the tally recounts from the rows that are left
+}
 function scanSessionAdd(info){
   let code=String(info.code||'').trim();
   let upc=String(info.upc||'').trim();
@@ -4060,6 +4277,13 @@ function scanSessionAdd(info){
       if(!packSize)packSize=Number(resolved.packSize||0);
     }
   }
+  // V28.55 (Mary, Dec 18): her item numbers are 6 numbers. If the
+  // number Buddy just read is not exactly 6 numbers, flag the row
+  // -- a 9-number misread became a junk item today. Flag only,
+  // never a block: the row still counts and still saves, red,
+  // until it is reviewed. A number that matched a saved item is
+  // that item's own number, so it is never flagged here.
+  if(code&&!/^\d{6}$/.test(code)&&!resolved&&!exactRows.length)codeWarn=true;
   const s=scanSession;
   const isBulk=!!(s&&s.mode==='bulk');
   // V28.45: a queued photo keeps the spot that was picked WHEN IT WAS
@@ -4073,9 +4297,10 @@ function scanSessionAdd(info){
   // End of Month keeps its old one-row-per-code count, untouched.
   const ex=s.entries.find(function(e){return ((code&&e.code===code)||(!code&&upc&&e.upc&&(e.upc===upc||(stripesDigits(upc).length>=8&&stripesCanon(e.upc)===stripesCanon(upc)))))&&(!isBulk||String(e.location||'').trim().toLowerCase()===loc.toLowerCase());});
   let entry;
-  if(ex){ entry=ex; ex.count++; if(!codeWarn&&(info.codeWarn===false||resolved)){ex.warn=false;ex.codeWarn=false;} if(resolved&&name){ex.name=name;ex.nameWarn=false;} else if(!ex.name&&name){ex.name=name;ex.nameWarn=nameWarn;} else if(name&&!nameWarn)ex.nameWarn=false; if(!ex.packSize&&packSize)ex.packSize=packSize; if(!ex.upc&&upc)ex.upc=upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name,upc); if(cmx)ex.chemical=chemItemIsChemical(cmx); } }
-  else { entry={code:code,name:name,packSize:packSize||0,packText:info.packText||'',count:1,upc:upc||'',warn:codeWarn||(!resolved&&!exactRows.length&&(code===''||!/^\d{6}$/.test(code))),nameWarn:nameWarn,codeWarn:codeWarn}; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name,upc); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
-  if(isBulk&&bulkEntryFlags(entry).length)bulkDoubleBeep();
+  if(ex){ entry=ex; ex.count++; if(!codeWarn&&(info.codeWarn===false||resolved)){ex.warn=false;ex.codeWarn=false;} if(resolved&&name){ex.name=name;ex.nameWarn=false;} else if(!ex.name&&name){ex.name=name;ex.nameWarn=nameWarn;} else if(name&&!nameWarn)ex.nameWarn=false; if(!ex.packSize&&packSize)ex.packSize=packSize; if(!ex.upc&&upc)ex.upc=upc; if(ex.chemical===undefined){ const cmx=chemMatchItem(code,ex.name,upc); if(cmx)ex.chemical=chemItemIsChemical(cmx); } if(info.photoFile&&!ex.photoFile)ex.photoFile=info.photoFile; }
+  else { entry={code:code,name:name,packSize:packSize||0,packText:info.packText||'',count:1,upc:upc||'',warn:codeWarn||(!resolved&&!exactRows.length&&(code===''||!/^\d{6}$/.test(code))),nameWarn:nameWarn,codeWarn:codeWarn,fromLoad:true}; if(info.photoFile)entry.photoFile=info.photoFile; if(isBulk){ entry.location=loc; entry.scanOrder=s.scanCounter; } const cmn=chemMatchItem(code,name,upc); if(cmn)entry.chemical=chemItemIsChemical(cmn); s.entries.push(entry); }
+  if(isBulk){ if(bulkEntryFlags(entry).length)bulkDoubleBeep(); }
+  else if(s.mode==='eom'&&eomEntryNeedsLook(entry))bulkDoubleBeep();
   return entry;
 }
 function scanEntriesHTML(){
@@ -4094,6 +4319,8 @@ function scanEntriesHTML(){
         ?'<input type="number" min="0" step="0.01" inputmode="numeric" style="flex:0 0 58px;text-align:center" value="'+e.count+'" oninput="scanEntryCountSet('+i+',this.value,true)" onchange="scanEntryCountSet('+i+',this.value)" aria-label="Count for this item">'
         :'<strong style="min-width:24px;text-align:center">'+e.count+'</strong>')
       +'<button type="button" class="primary" style="font-size:19px;min-width:42px" onclick="scanEntryCount('+i+',1)">+</button>'
+      +(e.photoFile?'<button type="button" class="secondary" onclick="ibViewSessionPhoto('+i+')">📷 See the photo</button><button type="button" class="secondary" onclick="ibRetrySessionPhoto('+i+')">↻ Read it again</button>':'')
+      +((e.fromLoad&&!(s.mode==='eom'&&s.eomPhase==='saved'))?'<button type="button" class="danger" onclick="scanEntryDiscard('+i+')">🗑 Discard</button>':'')
       +'<button type="button" class="danger" onclick="scanEntryRemove('+i+')">✕</button></div>';
   }).join('');
 }
@@ -4673,7 +4900,7 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
     try{ msg+=((typeof chemStatusNote==='function')?chemStatusNote():''); }catch(e){}
     sessSay(msg);
     try{ renderScanSession(); }catch(e){ sessSay(msg+' (The list up top could not refresh — the box is in it.)'); }
-    try{ if(navigator.vibrate&&!(scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)) navigator.vibrate(50); }catch(e){}
+    try{ if(navigator.vibrate&&!(scanSession&&scanSession.mode==='bulk'&&typeof bulkEntryFlags==='function'&&bulkEntryFlags(addedEntry).length)&&!(scanSession&&scanSession.mode==='eom'&&typeof eomEntryNeedsLook==='function'&&eomEntryNeedsLook(addedEntry))) navigator.vibrate(50); }catch(e){}
   }
   window.startSessionBarcode=function(readerId, statusId){
     if(sessScanner&&sessReaderId===readerId) return;
@@ -4870,8 +5097,8 @@ function printPullSheet(){ document.body.classList.add('print-sheet'); try{ wind
       try{
         info=await fastScanPhoto(list[i],status);
         if(info&&(info.code||info.description||info.upc)){ info.deferLocation=true; scanSessionAdd(info); noteSessionScan(info.code); read++; if(info.reader==='vision')visionReads++; }
-        else { missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true}); }
-      }catch(e){ missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true}); }
+        else { missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true,photoFile:list[i]}); }
+      }catch(e){ missed++; scanSessionAdd({code:'',description:'',packSize:0,packText:'📷 photo could not be read',codeWarn:true,nameWarn:true,deferLocation:true,photoFile:list[i]}); }
       renderScanSession();
     }
     if(status) status.textContent='Photo pile done: read '+read+' of '+list.length+' photos.'
@@ -5232,7 +5459,7 @@ function extractReportRows(text){
     scanSession.entries.push({
       code:code, name:name, packSize:Number(row.packSize||0), packText:row.packText||'',
       count:Number(row.qty||0), warn:!/^\d{6}$/.test(code),
-      location:row.location||'', unit:row.unit||'cases', cat:row.cat||'Food', report:true
+      location:row.location||'', unit:row.unit||'cases', cat:row.cat||'Food', report:true, fromLoad:true
     });
     return true;
   };
@@ -5605,7 +5832,7 @@ function guideParseCSV(text){
       code:code, name:name, packSize:Number(row.packSize||0), packText:row.packText||'',
       count:(row.qty===''||row.qty===undefined)?0:(Number(row.qty)||0),
       warn:false, location:'', unit:row.unit||'cases', cat:'Food',
-      report:true, guide:true,
+      report:true, guide:true, fromLoad:true,
       price:(row.price===undefined?null:row.price),
       dup:!!row.dup, priceWarn:!!row.priceWarn
     });

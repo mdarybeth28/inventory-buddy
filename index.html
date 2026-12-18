@@ -441,7 +441,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.52</div>
+<div class="card small no-print">Version 28.53</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -4377,25 +4377,29 @@ function applyEomCounts(){
   if(eomReportIsStale(s)){ eomClearReport('The scans changed, so the old compare was cleared — nothing old can save by mistake. Tap <b>Finish &amp; Compare</b> again when you are ready.'); return alert('The scans changed after that compare, so Buddy cleared it. Tap Finish & Compare again — that way nothing old saves by mistake.'); }
   if(!confirm('Save the scanned end-of-month counts first? Things you did not scan are NOT set to 0 — they come up red right after for a second check, and only go to 0 if you say yes.'))return;
   if(!s.eomSavedNew)s.eomSavedNew=Object.create(null);
+  // V28.53: the check-off list is exactly what this save adds to the
+  // list -- built here, from the same rows, in the same order.
+  const checkoff=[];
   s.report.forEach(function(r){
     // V28.49: two spots stay count-untouched, exactly as before -- but the
     // stripes that were really scanned are the same box in both places, so
     // both rows learn them. Learning never moves a count.
     if(r.state==='split'){ if(r.upc)learnStripesForCode(r.code,r.upc,false); return; }
     if(r.state!=='scanned')return; // red / already 0: the save never touches them
-    if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it){ it.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); } }
+    if(r.id){ const it=items.find(function(x){return String(x.id)===String(r.id);}); if(it){ it.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); checkoff.push({name:r.name,count:r.counted,loc:r.loc||'',unit:r.unit||'',done:false}); } }
     else if(r.extra){
       // A new item saved on an earlier pass of this same count gets its
       // count replaced, never added a second time.
       const knownId=s.eomSavedNew[r.code];
       const known=knownId?items.find(function(x){return String(x.id)===String(knownId);}):null;
-      if(known){ known.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); }
+      if(known){ known.qty=r.counted; if(r.upc)learnStripesForCode(r.code,r.upc,false); checkoff.push({name:known.name,count:r.counted,loc:r.loc||'',unit:r.unit||'',done:false}); }
       else {
         const fresh={id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+Math.floor(Math.random()*100000)),name:r.name==='(no name read)'?('Item '+r.code):r.name,cat:'Food',location:r.loc||'',unit:'cases',packSize:Number(r.packSize||0),qty:r.counted,min:0,orderQty:0,barcode:r.code,upc:safeNewStripes(r.upc,null),supplierId:''};
-        items.push(fresh); s.eomSavedNew[r.code]=fresh.id;
+        items.push(fresh); s.eomSavedNew[r.code]=fresh.id; checkoff.push({name:fresh.name,count:r.counted,loc:r.loc||'',unit:r.unit||'',done:false});
       }
     }
   });
+  s.eomCheckoff=checkoff;
   persist(); // same save door for the owner and for a team helper
   s.eomPhase='saved';
   s.eomRedChoice=s.report.some(function(r){return r.state==='red';})?'pending':null;
@@ -4475,6 +4479,7 @@ function eomRedCheckHTML(s){
   }
   h+=eomSplitHTML(rows)+eomAlreadyZeroHTML(rows)+eomCodelessHTML(s);
   h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button></div></div>';
+  h+=eomCheckoffHTML(s);
   return h;
 }
 function eomPhotoMore(load){
@@ -4513,10 +4518,47 @@ function eomLeaveRed(){
   const w=document.getElementById('eomSheetWrap'); if(w)w.innerHTML='';
   document.getElementById('eomReport').innerHTML=eomDoneHTML(s,'<b>✓ Done. The not-scanned things were left as they are</b> — still at their old count, nothing set to 0.');
 }
+// ── V28.53 (Mary, Dec 18, count day): a check-off for AFTER the new
+// counts are added to the inventory -- her words, and her shape: the
+// check-off comes after the counts are added, not during counting.
+// The list is exactly what the last Update saved (built in
+// applyEomCounts, in compare order). Checking an item off is only a
+// mark on this screen: it never changes, blocks or re-saves a count.
+// It shows only once the red second check is settled -- answered, or
+// there was nothing red -- so the second check still comes first,
+// exactly as before. Session-only, like the red list: close Buddy and
+// the marks are gone; nothing saved depends on them.
+function eomCheckoffHTML(s){
+  if(!s||!s.eomCheckoff||!s.eomCheckoff.length)return '';
+  if(s.eomRedChoice==='pending')return ''; // the red second check still comes first
+  return '<div id="eomCheckWrap">'+eomCheckoffInnerHTML(s)+'</div>';
+}
+function eomCheckoffInnerHTML(s){
+  const list=s.eomCheckoff||[];
+  const done=list.filter(function(x){return x.done;}).length;
+  let h='<div class="card no-print" style="margin-top:10px;background:#eef7ee;border:2px solid #198754"><b>✅ Check-off — the counts added to your list</b>'
+    +'<p class="small" style="margin:4px 0 8px"><b>'+done+' of '+list.length+' checked off.</b> These counts are already saved in your list. Checking one off is just your mark that you saw it — it never changes a count. If you close Buddy first, the check marks are gone, but the counts stay saved.</p>';
+  list.forEach(function(x,i){
+    h+='<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #cfe3cf">'
+      +'<button type="button" onclick="eomCheckToggle('+i+')" aria-label="Check off '+esc(x.name)+'" style="font-size:26px;line-height:1;min-width:52px;min-height:52px;border-radius:12px;border:2px solid '+(x.done?'#198754':'#6c757d')+';background:'+(x.done?'#198754':'#ffffff')+';color:#ffffff">'+(x.done?'✓':'')+'</button>'
+      +'<div style="'+(x.done?'opacity:.55':'')+'"><b'+(x.done?' style="text-decoration:line-through"':'')+'>'+esc(x.name)+'</b><br><span class="small">New count: <b>'+x.count+'</b>'+(x.unit?(' '+esc(x.unit)):'')+(x.loc?(' • '+esc(x.loc)):'')+'</span></div></div>';
+  });
+  h+='<div class="row no-print" style="flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" onclick="eomCheckDone()">Done</button></div></div>';
+  return h;
+}
+function eomCheckToggle(i){
+  const s=scanSession; if(!s||s.mode!=='eom'||!s.eomCheckoff||!s.eomCheckoff[i])return;
+  s.eomCheckoff[i].done=!s.eomCheckoff[i].done;
+  const w=document.getElementById('eomCheckWrap'); if(w)w.innerHTML=eomCheckoffInnerHTML(s);
+}
+function eomCheckDone(){
+  const s=scanSession; if(s)s.eomCheckoff=null;
+  const w=document.getElementById('eomCheckWrap'); if(w)w.innerHTML='';
+}
 function eomDoneHTML(s,line){
   return '<div class="card" style="margin-top:10px">'+line+'<p class="small" style="margin-top:6px">The scanned counts were saved first. Now build the pull sheet below if you need the sheet to turn in.</p>'
     +eomSplitHTML(s.report||[])+eomAlreadyZeroHTML(s.report||[])+eomCodelessHTML(s)
-    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button> <button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button>'+eomPhotoButtonsHTML()+'</div></div>';
+    +'<div class="row no-print" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" onclick="buildPullSheet()">🧾 Build Pull Sheet</button> <button type="button" class="secondary" onclick="eomScanMore()">👀 Scan More</button>'+eomPhotoButtonsHTML()+'</div></div>'+eomCheckoffHTML(s);
 }
 function buildPullSheet(){
   const s=scanSession; if(!s||!s.report)return;

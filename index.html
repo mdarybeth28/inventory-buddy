@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.56</div>
+<div class="card small no-print">Version 28.57</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -2034,9 +2034,24 @@ function copyGordonOrder(){
  const text=parts.join('\n').trim();
  navigator.clipboard?.writeText(text).then(()=>alert('Order list copied!')).catch(()=>alert(text));
 }
+function ibShareOrDownload(blob,filename){
+ // V28.57 (Mary, Dec 21): phone fix. The iPhone/Android app shells can't
+ // do blob downloads, so on a phone the file goes out through the share
+ // sheet instead (Save to Files, AirDrop, email...). Computers keep the
+ // plain download they have always had.
+ try{
+  const file=new File([blob],filename,{type:blob.type||'application/octet-stream'});
+  const coarse=window.matchMedia&&window.matchMedia('(pointer: coarse)').matches;
+  if(coarse&&navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){
+   navigator.share({files:[file]}).catch(function(){});
+   return;
+  }
+ }catch(e){}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+}
 function backup(){
  const blob=new Blob([JSON.stringify(items,null,2)],{type:'application/json'});
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='inventory-buddy-backup.json';a.click();URL.revokeObjectURL(a.href);
+ ibShareOrDownload(blob,'inventory-buddy-backup.json');
 }
 function restore(e){
  const f=e.target.files[0];if(!f)return;const r=new FileReader();
@@ -2055,7 +2070,7 @@ function exportCSV(){
  const rows=[head.join(',')];
  sortedItemsForSheet().forEach(function(i){const r=[i.barcode||'',i.name||'',i.cat||'',i.location||'',Number(i.qty)||0,i.unit||'',Number(i.min)||0];if(showP){const pr=itemPrice(i);r.push(pr===null?'':pr.toFixed(2),pr===null?'':(pr*(Number(i.qty)||0)).toFixed(2));}rows.push(r.map(q).join(','));});
  const blob=new Blob([rows.join('\r\n')],{type:'text/csv'});
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='inventory-buddy-list.csv';a.click();URL.revokeObjectURL(a.href);
+ ibShareOrDownload(blob,'inventory-buddy-list.csv');
 }
 function printInventory(){
  if(!items.length)return alert('Your inventory is empty — nothing to print yet.');

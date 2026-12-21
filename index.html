@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.55</div>
+<div class="card small no-print">Version 28.56</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -462,6 +462,14 @@ let editingId=null;
 let business=JSON.parse(localStorage.getItem('inventoryBuddyBusiness')||'null');
 let orderedItems=JSON.parse(localStorage.getItem('inventoryBuddyOrdered')||'[]');
 let orderHistory=JSON.parse(localStorage.getItem('inventoryBuddyOrderHistory')||'[]');
+// ── V28.56 (Mary, Dec 21): menu order lines. When Mary builds a week
+// order from the saved menu, the lines land HERE -- their own store,
+// on the order list in their own spot. A line is {id, itemId, qty,
+// weekStart, status, byName, createdAt}; status is 'open', or
+// 'pending' when a helper tapped Ordered and the line is waiting for
+// the main account's OK. Lines never touch an item's qty, min or
+// orderQty -- counts and minimums stay exactly as they were.
+let menuOrderLines=JSON.parse(localStorage.getItem('inventoryBuddyMenuOrderLines')||'[]');
 let suppliers=JSON.parse(localStorage.getItem('inventoryBuddySuppliers')||'[]'); let locations=JSON.parse(localStorage.getItem('inventoryBuddyLocations')||'[]'); let lastLocationPick='';
 let editingSupplierId=null;
 
@@ -478,6 +486,28 @@ function setPricesOn(on){ showPrices=!!on; try{ localStorage.setItem('inventoryB
 function togglePrices(){ if(window.teamMode&&teamMode())return; if(!showPrices&&window.pinIsSet&&pinIsSet()&&!ownerUnlocked()){ askOwnerPin('Owner PIN — type it to turn prices on.').then(function(ok){ if(ok)setPricesOn(true); }); return; } setPricesOn(!showPrices); }
 function scanEntryPrice(i,v){ if(!scanSession||!scanSession.entries[i])return; const t=String(v||'').trim(); if(t===''){ scanSession.entries[i].price=null; return; } const n=Number(t); scanSession.entries[i].price=(isFinite(n)&&n>=0)?Math.round(n*100)/100:null; }
 function persist(){localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));render();if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
+
+// ── V28.56 menu order lines: the store's small helpers ──────────────
+// [menu-lines-store-start]
+function buddyTodayISO(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function menuLineWeekEnd(weekStart){const p=String(weekStart||'').split('-');if(p.length!==3)return '';const d=new Date(+p[0],+p[1]-1,+p[2]);if(isNaN(d.getTime()))return '';d.setDate(d.getDate()+6);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function menuLineExpired(line,todayISO){const end=menuLineWeekEnd(line&&line.weekStart);return !!end&&(todayISO||buddyTodayISO())>end;}
+function persistMenuOrderLines(){try{localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines));}catch(e){}if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
+// Leftover lines clear on their own once their week is over (Mary,
+// Dec 21). A line whose item was deleted goes too -- it can never be
+// ordered. Pruning only ever removes lines; it never blocks a save.
+function pruneMenuOrderLines(){
+ const today=buddyTodayISO();
+ const haveItems=Array.isArray(items)&&items.length>0;
+ const kept=menuOrderLines.filter(function(l){
+  if(!l||!l.itemId||!l.weekStart)return false;
+  if(menuLineExpired(l,today))return false;
+  if(haveItems&&!items.some(function(i){return String(i.id)===String(l.itemId);}))return false;
+  return true;
+ });
+ if(kept.length!==menuOrderLines.length){menuOrderLines=kept;try{localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines));}catch(e){}if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
+}
+// [menu-lines-store-end]
 
 // ── V28.44: bulk rows that need a second look stay RED until reviewed.
 // The marker rides in the item name on purpose: the name is a field every
@@ -1997,8 +2027,11 @@ function showAndGo(id){
 
 function copyGordonOrder(){
  const low=items.filter(i=>Number(i.min)>0 && Number(i.qty)<=Number(i.min));
- if(!low.length)return alert('Nothing needs ordering.');
- const text=['GORDON ORDER LIST','',...low.map(i=>`${i.name} — ${i.orderQty||''} ${i.unit}`)].join('\n');
+ const menuCopy=(typeof menuLinesCopyLines==='function')?menuLinesCopyLines():[];
+ if(!low.length&&!menuCopy.length)return alert('Nothing needs ordering.');
+ const parts=['GORDON ORDER LIST','',...low.map(i=>`${i.name} — ${i.orderQty||''} ${i.unit}`)];
+ if(menuCopy.length){if(low.length)parts.push('');parts.push(...menuCopy);}
+ const text=parts.join('\n').trim();
  navigator.clipboard?.writeText(text).then(()=>alert('Order list copied!')).catch(()=>alert(text));
 }
 function backup(){
@@ -2192,6 +2225,116 @@ function renderSuppliers(){
  }).join('');
 }
 
+// ── V28.56 menu order lines: actions + the order-list section ──────
+// [menu-lines-actions-start]
+// The week plan comes from the menu test (pure math over there); this
+// is where it lands. Building the same week again replaces that week's
+// open lines with a fresh count, but a line already waiting for the
+// owner's OK is left exactly as it is.
+function applyMenuWeekPlan(weekStart,plan){
+ pruneMenuOrderLines();
+ menuOrderLines=menuOrderLines.filter(function(l){return !(String(l.weekStart)===String(weekStart)&&l.status!=='pending');});
+ const pendingItems=new Set(menuOrderLines.filter(function(l){return String(l.weekStart)===String(weekStart)&&l.status==='pending';}).map(function(l){return String(l.itemId);}));
+ const added=[];
+ (plan&&plan.lines||[]).forEach(function(pl){
+  if(!pl||!pl.itemId||!(Number(pl.qty)>0))return;
+  if(pendingItems.has(String(pl.itemId)))return;
+  const line={id:(typeof cloudUuid==='function')?cloudUuid():('ml'+Date.now()+Math.floor(Math.random()*1e9)),itemId:String(pl.itemId),qty:Number(pl.qty),weekStart:String(weekStart),status:'open',byName:'',createdAt:new Date().toISOString()};
+  menuOrderLines.push(line); added.push(line);
+ });
+ persistMenuOrderLines();
+ return added;
+}
+function menuLineItem(line){return (items||[]).find(function(i){return String(i.id)===String(line&&line.itemId);})||null;}
+function clearMenuLineOrdered(line){
+ const item=menuLineItem(line);
+ menuOrderLines=menuOrderLines.filter(function(l){return String(l.id)!==String(line.id);});
+ orderHistory.unshift({id:Date.now(),itemId:String(line.itemId),name:item?item.name:'Menu item',cat:item?item.cat:'',unit:item?item.unit:'',quantity:Number(line.qty)||0,orderedAt:new Date().toISOString()});
+ try{localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));}catch(e){}
+}
+// Mark Ordered on a menu line (Mary, Dec 21): a helper's tap does
+// NOT clear the line -- it waits as 'pending' until the main account
+// approves it (or sends it back). And even the main account is asked
+// first, in Mary's words -- "Are you ready to clear this?" -- whether
+// she tapped Ordered herself or is approving a helper's tap. Only the
+// yes clears it; no leaves the line exactly as it was. Either way the
+// item's own counts never change.
+function markMenuLineOrdered(id){
+ const line=menuOrderLines.find(function(l){return String(l.id)===String(id);});
+ if(!line)return;
+ const item=menuLineItem(line);
+ const name=item?item.name:'That menu item';
+ if(typeof teamMode==='function'&&teamMode()){
+  line.status='pending';
+  const ctx=(typeof teamCtx==='function')?teamCtx():null;
+  line.byName=(ctx&&ctx.name)?String(ctx.name):'A helper';
+  if(typeof buddyMarkMenuLineDirty==='function')buddyMarkMenuLineDirty(line.id);
+  persistMenuOrderLines();
+  renderSmartOrders();
+  alert(name+' — sent for the owner\u2019s OK. It clears off the list when they approve it.');
+  return;
+ }
+ if(!confirm('Are you ready to clear this?'))return;
+ clearMenuLineOrdered(line);
+ persistMenuOrderLines();
+ renderSmartOrders();
+ render();
+}
+function approveMenuLine(id){
+ if(typeof teamMode==='function'&&teamMode())return;
+ const line=menuOrderLines.find(function(l){return String(l.id)===String(id);});
+ if(!line||line.status!=='pending')return;
+ if(!confirm('Are you ready to clear this?'))return;
+ clearMenuLineOrdered(line);
+ persistMenuOrderLines();
+ renderSmartOrders();
+ render();
+}
+function rejectMenuLine(id){
+ if(typeof teamMode==='function'&&teamMode())return;
+ const line=menuOrderLines.find(function(l){return String(l.id)===String(id);});
+ if(!line||line.status!=='pending')return;
+ line.status='open'; line.byName='';
+ persistMenuOrderLines();
+ renderSmartOrders();
+}
+function menuWeekLabel(weekStart){
+ const p=String(weekStart||'').split('-'); if(p.length!==3)return String(weekStart||'');
+ const d=new Date(+p[0],+p[1]-1,+p[2]); if(isNaN(d.getTime()))return String(weekStart||'');
+ return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+}
+function menuLinesHTML(){
+ pruneMenuOrderLines();
+ if(!menuOrderLines.length)return '';
+ const helper=(typeof teamMode==='function'&&teamMode());
+ const weeks={}; const order=[];
+ menuOrderLines.slice().sort(function(a,b){return String(a.weekStart).localeCompare(String(b.weekStart));}).forEach(function(l){
+  if(!weeks[l.weekStart]){weeks[l.weekStart]=[];order.push(l.weekStart);}
+  weeks[l.weekStart].push(l);
+ });
+ let h='<div style="border:2px solid #177245;background:#f2fbf5;border-radius:12px;padding:10px 12px;margin-bottom:12px"><b>📅 From the menu</b><div class="small">Built from the saved menu, a week at a time. These sit apart from the low-stock list below — your counts and minimums are not touched.</div>';
+ if(typeof menuLinesTableMissing!=='undefined'&&menuLinesTableMissing)h+='<div class="small" style="margin-top:6px">These lines are only on this phone for now — they start sharing with your other phone and your team once the small database update is pasted in.</div>';
+ order.forEach(function(w){
+  h+='<div style="margin-top:10px"><b>Week of '+esc(menuWeekLabel(w))+'</b></div>';
+  weeks[w].forEach(function(l){
+   const item=menuLineItem(l);
+   const name=item?item.name:'An item not in Buddy anymore';
+   const unit=item?String(item.unit||''):'';
+   h+='<div class="row" style="align-items:center;margin-top:6px"><div style="flex:1"><b>'+esc(name)+'</b> — order <b>'+(Number(l.qty)||0)+'</b> '+esc(unit)+(item&&item.barcode?' <span class="small">#'+esc(item.barcode)+'</span>':'')+'</div>';
+   if(l.status==='pending'){
+    if(helper)h+='<span class="small">⏳ Waiting for the owner\u2019s OK'+(l.byName?' — '+esc(l.byName)+' tapped Ordered':'')+'</span>';
+    else h+='<span class="small">⏳ '+esc(l.byName||'A helper')+' tapped Ordered — </span><button type="button" class="primary" onclick="approveMenuLine(\''+String(l.id)+'\')">✓ Approve</button> <button type="button" class="secondary" onclick="rejectMenuLine(\''+String(l.id)+'\')">↩ Not yet</button>';
+   }else{
+    h+='<button type="button" class="secondary" onclick="markMenuLineOrdered(\''+String(l.id)+'\')">✓ Mark Ordered</button>';
+   }
+   h+='</div>';
+  });
+ });
+ h+='</div>';
+ return h;
+}
+// [menu-lines-actions-end]
+
 function renderSmartOrders(){
  const box=document.getElementById('smartOrderList'); if(!box)return;
  populateOrderCategories();
@@ -2203,8 +2346,9 @@ function renderSmartOrders(){
    const ordered=orderedItems.includes(String(i.id));
    return !ordered && min>0 && qty<=min && (!q||String(i.name||'').toLowerCase().includes(q)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(q)||String(i.location||'').toLowerCase().includes(q)) && (!cat||itemCat===cat);
  });
- if(!data.length){box.innerHTML='<p class="small">🎉 Nothing is currently waiting to be ordered.</p>';return;}
- box.innerHTML='<table class="order-table"><thead><tr><th>Item</th><th>Current</th><th>Minimum</th><th>Order Qty</th><th></th></tr></thead><tbody>'+
+ const menuHTML=(typeof menuLinesHTML==='function')?menuLinesHTML():'';
+ if(!data.length){box.innerHTML=menuHTML+'<p class="small">🎉 Nothing is currently waiting to be ordered.</p>';return;}
+ box.innerHTML=menuHTML+'<table class="order-table"><thead><tr><th>Item</th><th>Current</th><th>Minimum</th><th>Order Qty</th><th></th></tr></thead><tbody>'+
  data.map(i=>{
    const qty=Number(i.qty)||0,min=Number(i.min)||0;
    const orderQty=Number(i.orderQty)>0?Number(i.orderQty):Math.max(1,min-qty);
@@ -2252,6 +2396,23 @@ function clearOrderHistory(){
  }
 }
 
+// V28.56: the menu lines ride along when an order is copied, under
+// their own heading, so what Mary sends her supplier is the whole
+// order -- the low-stock list and the menu week, side by side.
+function menuLinesCopyLines(){
+  if(typeof pruneMenuOrderLines==='function')pruneMenuOrderLines();
+  if(!menuOrderLines.length)return [];
+  const sorted=menuOrderLines.slice().sort(function(a,b){return String(a.weekStart).localeCompare(String(b.weekStart));});
+  const out=['--- From the menu ---'];
+  let curWeek='';
+  sorted.forEach(function(l){
+    if(l.weekStart!==curWeek){curWeek=l.weekStart;out.push('Week of '+menuWeekLabel(l.weekStart)+':');}
+    const item=menuLineItem(l);
+    out.push((item?item.name:'Menu item')+' — Order '+(Number(l.qty)||0)+' '+(item?String(item.unit||''):'')+(l.status==='pending'?' (waiting for owner OK)':''));
+  });
+  out.push('');
+  return out;
+}
 function copySmartOrder(){
   const q=(document.getElementById('orderSearch')?.value||'').trim().toLowerCase();
   const cat=(document.getElementById('orderCategory')?.value||'').trim().toLowerCase();
@@ -2260,7 +2421,8 @@ function copySmartOrder(){
     const itemCat=String(i.cat||'').trim().toLowerCase();
     return !orderedItems.includes(String(i.id)) && min>0 && qty<=min && (!q||String(i.name||'').toLowerCase().includes(q)||(String(i.barcode||'')+' '+String(i.upc||'')).includes(q)||String(i.location||'').toLowerCase().includes(q)) && (!cat||itemCat===cat);
   });
-  if(!data.length){alert('Nothing is currently at or below minimum stock.');return;}
+  const menuCopy=menuLinesCopyLines();
+  if(!data.length&&!menuCopy.length){alert('Nothing is currently at or below minimum stock.');return;}
   const groups={};
   data.forEach(i=>{const key=i.supplierId?getSupplierName(i.supplierId):'No Supplier Assigned';(groups[key] ||= []).push(i);});
   const lines=['INVENTORY BUDDY ORDER LIST',''];
@@ -2273,6 +2435,7 @@ function copySmartOrder(){
     });
     lines.push('');
   });
+  if(menuCopy.length)lines.push(...menuCopy);
   const text=lines.join('\n').trim();
   if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>alert('Order list copied!')).catch(()=>prompt('Copy this order list:',text));
   else prompt('Copy this order list:',text);
@@ -2991,7 +3154,8 @@ function ensureCloudIds(){
  items=(items||[]).map(i=>{const old=String(i.id);if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(old))i.id=cloudUuid();if(i.supplierId&&supplierMap.has(String(i.supplierId)))i.supplierId=supplierMap.get(String(i.supplierId));return i;});
  orderedItems=(orderedItems||[]).map(id=>{const found=items.find(i=>String(i.id)===String(id));return found?String(found.id):String(id);});
  orderHistory=(orderHistory||[]).map(o=>{const found=items.find(i=>String(i.id)===String(o.itemId));if(found)o.itemId=String(found.id);return o;});
- localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));
+ menuOrderLines=(menuOrderLines||[]).map(l=>{const found=items.find(i=>String(i.id)===String(l.itemId));if(found)l.itemId=String(found.id);return l;});
+ localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines));
 }
 // ── V28.55 (Mary, Dec 18, count day): two phones counting at the
 // same time must not be able to write over each other. The owner's
@@ -3071,6 +3235,120 @@ function buddyItemsFromRows(rows,localItems){
  (localItems||[]).forEach(function(x){ if(!x)return; if(x.upc)localUpc[String(x.id)]=x.upc; if(x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x.chemical)localChem[String(x.id)]=true; });
  return (rows||[]).map(function(i){ return {id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}; });
 }
+// ── V28.56 menu order lines: the cloud home ────────────────────────
+// [menu-lines-sync-start]
+// Lines live in their own Supabase table, menu_order_lines, so both
+// of Mary's phones and her helpers see the same lines. The sync
+// follows the same rules as the items merge: pull the cloud copy,
+// merge it with this phone's against the base (the cloud as this
+// phone last saw it), then write the merged set. A line changed here
+// wins; a line changed there wins; a line deleted on either side
+// stays deleted. And just like the price columns in V28.23, a
+// missing table or a failed read NEVER fails the inventory sync --
+// the lines simply wait on this phone until the database update is
+// pasted in (menuLinesTableMissing shows Mary a plain note).
+let buddyBaseMenuLines=null;
+try{ buddyBaseMenuLines=JSON.parse(localStorage.getItem('inventoryBuddyMenuOrderBase')||'null'); }catch(e){ buddyBaseMenuLines=null; }
+let menuLinesTableMissing=false;
+function buddySetBaseMenuLines(list){ buddyBaseMenuLines=(list===null)?null:buddyCloneItems(list); try{ localStorage.setItem('inventoryBuddyMenuOrderBase',JSON.stringify(buddyBaseMenuLines)); }catch(e){} }
+function buddyMenuTableMissingErr(e){ const m=String((e&&e.message)||e||''); return !!((e&&e.code==='PGRST205')||(/menu_order_lines/.test(m)&&/(find|exist|schema cache|relation)/i.test(m))); }
+function buddyMenuLineSig(l){ if(!l)return ''; return JSON.stringify([String(l.itemId||''),Number(l.qty)||0,String(l.weekStart||''),String(l.status||''),String(l.byName||'')]); }
+function buddyMergeMenuLines(baseList,localList,cloudList){
+ const base=new Map(), local=new Map(), cloud=new Map();
+ (baseList||[]).forEach(function(l){ if(l&&l.id!==null&&l.id!==undefined)base.set(String(l.id),l); });
+ (localList||[]).forEach(function(l){ if(l&&l.id!==null&&l.id!==undefined)local.set(String(l.id),l); });
+ (cloudList||[]).forEach(function(l){ if(l&&l.id!==null&&l.id!==undefined)cloud.set(String(l.id),l); });
+ const out=[], usedCloud=new Set();
+ (localList||[]).forEach(function(ll){
+  if(!ll||ll.id===null||ll.id===undefined)return; const id=String(ll.id);
+  const b=base.get(id), c=cloud.get(id);
+  if(c){ usedCloud.add(id);
+   if(!b){ out.push(ll); return; }
+   if(buddyMenuLineSig(ll)!==buddyMenuLineSig(b)){ out.push(ll); return; }
+   out.push(c); return;
+  }
+  if(b)return; // was in the base and is gone from the cloud: the other side cleared it
+  out.push(ll); // brand new on this phone
+ });
+ (cloudList||[]).forEach(function(cl){
+  if(!cl||cl.id===null||cl.id===undefined)return; const id=String(cl.id);
+  if(usedCloud.has(id))return;
+  if(base.has(id)&&!local.has(id))return; // deleted on this phone on purpose
+  out.push(cl);
+ });
+ const today=buddyTodayISO();
+ return out.filter(function(l){ return !menuLineExpired(l,today); });
+}
+function menuLinesFromRows(rows){
+ return (rows||[]).map(function(r){ return {id:String(r.id),itemId:String(r.inventory_item_id||''),qty:Number(r.quantity)||0,weekStart:String(r.week_start||'').slice(0,10),status:(r.status==='pending'?'pending':'open'),byName:String(r.requested_by||''),createdAt:r.created_at||''}; }).filter(function(l){ return l.id&&l.itemId&&l.weekStart; });
+}
+function menuLineRow(l,ownerId){ return {id:String(l.id),user_id:ownerId,inventory_item_id:String(l.itemId),quantity:Number(l.qty)||0,week_start:String(l.weekStart),status:(l.status==='pending'?'pending':'open'),requested_by:l.byName?String(l.byName):null}; }
+// A helper's Ordered taps that have not reached the cloud yet. Only
+// these ever ride the team save -- a helper never creates or deletes
+// lines, so a stale helper copy can never bring a cleared line back.
+function buddyMenuLineDirtyIds(){ try{ return new Set(JSON.parse(localStorage.getItem('ibMenuLineDirty')||'[]').map(String)); }catch(e){ return new Set(); } }
+function buddyMarkMenuLineDirty(id){ try{ const st=buddyMenuLineDirtyIds(); st.add(String(id)); localStorage.setItem('ibMenuLineDirty',JSON.stringify(Array.from(st))); }catch(e){} }
+function buddyClearMenuLineDirty(){ try{ localStorage.removeItem('ibMenuLineDirty'); }catch(e){} }
+async function loadMenuLinesFromCloud(ownerId,teamScoped){
+ try{
+  const q=inventoryBuddySupabase.from('menu_order_lines').select('*');
+  const r=teamScoped?await q:await q.eq('user_id',ownerId);
+  if(r.error)throw r.error;
+  menuLinesTableMissing=false;
+  const cloudLines=menuLinesFromRows(r.data||[]);
+  menuOrderLines=buddyMergeMenuLines(buddyBaseMenuLines||[],menuOrderLines,cloudLines);
+  buddySetBaseMenuLines(cloudLines);
+  try{ localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines)); }catch(e){}
+ }catch(e){ if(buddyMenuTableMissingErr(e))menuLinesTableMissing=true; }
+}
+async function syncMenuLinesOwner(ownerId){
+ let rows=null;
+ try{
+  const r=await inventoryBuddySupabase.from('menu_order_lines').select('*').eq('user_id',ownerId);
+  if(r.error)throw r.error;
+  rows=r.data||[];
+ }catch(e){ if(buddyMenuTableMissingErr(e))menuLinesTableMissing=true; return; }
+ menuLinesTableMissing=false;
+ const cloudLines=menuLinesFromRows(rows);
+ const merged=buddyMergeMenuLines(buddyBaseMenuLines||[],menuOrderLines,cloudLines);
+ try{
+  if(merged.length){ const up=await inventoryBuddySupabase.from('menu_order_lines').upsert(merged.map(function(l){return menuLineRow(l,ownerId);}),{onConflict:'id'}); if(up.error)throw up.error; }
+  const keep=new Set(merged.map(function(l){return String(l.id);}));
+  const stale=cloudLines.filter(function(l){return !keep.has(String(l.id));}).map(function(l){return String(l.id);});
+  if(stale.length){ const del=await inventoryBuddySupabase.from('menu_order_lines').delete().eq('user_id',ownerId).in('id',stale); if(del.error)throw del.error; }
+ }catch(e){ if(buddyMenuTableMissingErr(e))menuLinesTableMissing=true; return; }
+ menuOrderLines=merged;
+ buddySetBaseMenuLines(merged);
+ try{ localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines)); }catch(e){}
+}
+async function syncMenuLinesTeam(ownerId){
+ let rows=null;
+ try{
+  const r=await inventoryBuddySupabase.from('menu_order_lines').select('*');
+  if(r.error)throw r.error;
+  rows=r.data||[];
+ }catch(e){ if(buddyMenuTableMissingErr(e))menuLinesTableMissing=true; return; }
+ menuLinesTableMissing=false;
+ const cloudLines=menuLinesFromRows(rows);
+ const cloudIds=new Set(cloudLines.map(function(l){return String(l.id);}));
+ const dirty=buddyMenuLineDirtyIds();
+ const localById=new Map(menuOrderLines.map(function(l){return [String(l.id),l];}));
+ // The cloud is the truth; this phone's waiting taps ride on top.
+ const view=cloudLines.map(function(cl){
+  if(dirty.has(String(cl.id))&&localById.has(String(cl.id))){ const dl=localById.get(String(cl.id)); return Object.assign({},cl,{status:dl.status,byName:dl.byName}); }
+  return cl;
+ });
+ const toPush=view.filter(function(l){return dirty.has(String(l.id))&&cloudIds.has(String(l.id));});
+ try{
+  if(toPush.length){ const up=await inventoryBuddySupabase.from('menu_order_lines').upsert(toPush.map(function(l){return menuLineRow(l,ownerId);}),{onConflict:'id'}); if(up.error)throw up.error; }
+ }catch(e){ if(buddyMenuTableMissingErr(e))menuLinesTableMissing=true; return; }
+ buddyClearMenuLineDirty();
+ const today=buddyTodayISO();
+ menuOrderLines=view.filter(function(l){ return !menuLineExpired(l,today); });
+ buddySetBaseMenuLines(view);
+ try{ localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines)); }catch(e){}
+}
+// [menu-lines-sync-end]
 async function buddyMergeBeforeSave(ownerId){
  if(buddyForceReplace){ buddyForceReplace=false; buddyPendingDeletes=[]; buddyMergeNote=''; return true; }
  let rows=null;
@@ -3125,10 +3403,11 @@ async function syncToCloud(allowEmpty){
    if(upFull.error){ const stLegacy={user_id:user.id,business_name:stFull.business_name,business_type:stFull.business_type,updated_at:stFull.updated_at}; const upLegacy=await inventoryBuddySupabase.from('user_settings').upsert(stLegacy); if(upLegacy.error)throw upLegacy.error; }
   }
   if(snapshots.length){const rows=[];snapshots.forEach(s=>{(s.items||[]).forEach(x=>{const found=items.find(i=>String(i.id)===String(x.id));if(found)rows.push({user_id:user.id,inventory_item_id:String(found.id),inventory_month:s.month+'-01',quantity:Number(x.qty)||0});});});if(rows.length){const {error}=await inventoryBuddySupabase.from('monthly_inventory').insert(rows);if(error)throw error;}}
+  try{ await syncMenuLinesOwner(user.id); }catch(e){}
   buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'☁️ Synced to the cloud',true); buddyMergeNote='';
  }catch(err){console.error('Cloud sync error',err);cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error'));}finally{cloudSyncBusy=false;}
 }
-function saveGoodBackup(ownerEmail){try{if(!items||!items.length)return;const b={at:new Date().toISOString(),owner:String(ownerEmail||'').toLowerCase(),items:items,suppliers:suppliers,orderedItems:orderedItems,orderHistory:orderHistory,snapshots:snapshots};localStorage.setItem('inventoryBuddyBackupV1',JSON.stringify(b));}catch(e){}}
+function saveGoodBackup(ownerEmail){try{if(!items||!items.length)return;const b={at:new Date().toISOString(),owner:String(ownerEmail||'').toLowerCase(),items:items,suppliers:suppliers,orderedItems:orderedItems,orderHistory:orderHistory,snapshots:snapshots,menuOrderLines:menuOrderLines};localStorage.setItem('inventoryBuddyBackupV1',JSON.stringify(b));}catch(e){}}
 function readGoodBackup(ownerEmail){try{const raw=localStorage.getItem('inventoryBuddyBackupV1');if(!raw)return null;const b=JSON.parse(raw);if(!b||!Array.isArray(b.items)||!b.items.length)return null;if(String(ownerEmail||'').toLowerCase()!==String(b.owner||''))return null;return b;}catch(e){return null;}}
 async function loadCloudData(){
  const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user){cloudReady=false;updateAuthUI(null);cloudStatus('Sign in to use the same Inventory Buddy data on your computer and phone.');return;}cloudReady=false;updateAuthUI(user);cloudStatus('☁️ Connecting to your shared inventory…');
@@ -3155,8 +3434,8 @@ async function loadCloudData(){
   const cloudItems=ir.data||[],cloudSuppliers=sr.data||[];
   if(!cloudItems.length){
    const bk=(devOwner&&devOwner===me)?readGoodBackup(user.email):null;
-   if(bk){items=bk.items;suppliers=bk.suppliers||[];orderedItems=bk.orderedItems||[];orderHistory=bk.orderHistory||[];snapshots=bk.snapshots||[];
-    localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));
+   if(bk){items=bk.items;suppliers=bk.suppliers||[];orderedItems=bk.orderedItems||[];orderHistory=bk.orderHistory||[];snapshots=bk.snapshots||[];menuOrderLines=bk.menuOrderLines||[];
+    localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines));
     try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}
     cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();cloudStatus('☁️ Connected — the cloud copy looked empty, so I kept your last good list ('+bk.items.length+' items, saved '+String(bk.at).slice(0,10)+'). It will re-save to the cloud as you work.',true);buddySetBase([]);scheduleCloudSync();return;}
   }
@@ -3167,7 +3446,7 @@ async function loadCloudData(){
   if(ur.data&&typeof ur.data.show_prices==='boolean'){ showPrices=ur.data.show_prices; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} }
   const byMonth={};(mr.data||[]).forEach(r=>{const month=String(r.inventory_month||'').slice(0,7);(byMonth[month] ||= []).push(r);});snapshots=Object.keys(byMonth).sort().reverse().map(month=>({month,savedAt:new Date().toISOString(),items:byMonth[month].map(r=>{const i=items.find(x=>String(x.id)===String(r.inventory_item_id));return i?{id:i.id,name:i.name,unit:i.unit,cat:i.cat,qty:Number(r.quantity)||0,barcode:i.barcode||''}:null;}).filter(Boolean)}));
   localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));if(business)localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));else localStorage.removeItem('inventoryBuddyBusiness');
-  cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}buddySetBase(items);saveGoodBackup(user.email);cloudStatus('☁️ Connected — your phone and computer can share this inventory.',true);
+  cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();try{localStorage.setItem('inventoryBuddyOwnerEmail',me);}catch(e){}buddySetBase(items);saveGoodBackup(user.email);await loadMenuLinesFromCloud(user.id,false);cloudStatus('☁️ Connected — your phone and computer can share this inventory.',true);
  }catch(err){console.error('Cloud load error',err);cloudReady=false;cloudStatus('Could not connect to cloud: '+(err?.message||'unknown error'));}
 }
 function updateAuthUI(user){const form=document.getElementById('authForm'),box=document.getElementById('signedInBox'),email=document.getElementById('cloudEmail'),passwordForm=document.getElementById('passwordChangeForm');if(user){form?.classList.add('hidden');box?.classList.remove('hidden');if(email)email.textContent=user.email||'your account';}else{document.body.classList.remove('authenticated');form?.classList.remove('hidden');box?.classList.add('hidden');passwordForm?.classList.add('hidden');}}
@@ -3203,7 +3482,7 @@ function buddyPeekAllows(id){return !buddyPeekMode||BUDDY_PEEK_SCREENS.indexOf(i
 function applyBuddyPeekMode(on){buddyPeekMode=!!on;document.body.classList.toggle('peek-mode',buddyPeekMode);const b=document.getElementById('peekBanner');if(b)b.classList.toggle('hidden',!buddyPeekMode);}
 const showBeforePeekLimit=show;
 show=function(id){return showBeforePeekLimit(buddyPeekAllows(id)?id:'inventory');};
-['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','takeUseLabelPhoto','readUseLabelPhoto','loadUseLabelPhotos','readUseLabelPhotos','skipUseLabelPhoto','stopUseLabelPhotos','retryUseLabelPhoto','rememberUseLabel','takeLabelPhotoFor','loadLabelPhotoFor','readLabelPhotoFor','scannerWholeLabelPhoto','ibLabelPhotoEditFound','showUseUnknownStripes','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
+['startScanner','startUseScanner','typeBarcodeToUse','captureBarcodePhoto','readBarcodePhoto','takeUseLabelPhoto','readUseLabelPhoto','loadUseLabelPhotos','readUseLabelPhotos','skipUseLabelPhoto','stopUseLabelPhotos','retryUseLabelPhoto','rememberUseLabel','takeLabelPhotoFor','loadLabelPhotoFor','readLabelPhotoFor','scannerWholeLabelPhoto','ibLabelPhotoEditFound','showUseUnknownStripes','saveBoxLabelItem','rememberBoxLabelStripesOnly','saveItem','editItem','removeItem','change','useItems','saveBusiness','toggleBusinessSetup','togglePrices','backup','exportCSV','printInventory','restore','copyGordonOrder','saveSupplier','clearOrderHistory','markMenuLineOrdered','approveMenuLine','rejectMenuLine','openTellMary','toggleAccountFold','rotateTeamCode','removeTeamMember','changeAccountPassword','cloudSyncNow'].forEach(function(name){const plain=window[name];if(typeof plain!=='function')return;window[name]=function(){if(buddyPeekMode)return;return plain.apply(this,arguments);};});
 const cloudSignOutBeforePeekLimit=cloudSignOut;
 cloudSignOut=async function(){const r=await cloudSignOutBeforePeekLimit();applyBuddyPeekMode(false);return r;};
 /* peek-gate-end */
@@ -3356,6 +3635,7 @@ async function loadTeamData(){
     try{localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));localStorage.setItem('inventoryBuddySuppliers',JSON.stringify(suppliers));localStorage.setItem('inventoryBuddyOrdered',JSON.stringify(orderedItems));localStorage.setItem('inventoryBuddyOrderHistory',JSON.stringify(orderHistory));localStorage.setItem('inventoryBuddySnapshots',JSON.stringify(snapshots));if(business)localStorage.setItem('inventoryBuddyBusiness',JSON.stringify(business));}catch(e){}
     cloudReady=true;
     buddySetBase(items);
+    await loadMenuLinesFromCloud(ctx.ownerId,true);
     document.body.classList.add('authenticated','team-mode');
     document.getElementById('authForm')?.classList.add('hidden');
     document.getElementById('signedInBox')?.classList.add('hidden');
@@ -3401,6 +3681,7 @@ async function teamSync(){
       newHist.forEach(o=>{pushedSet.add(String(o.itemId||'')+'|'+String(o.orderedAt||'')+'|'+String(o.quantity||0)+'|'+String(o.name||''));});
       try{localStorage.setItem('ibTeamHistKeys',JSON.stringify(Array.from(pushedSet).slice(-500)));}catch(e){}
     }
+    try{ await syncMenuLinesTeam(owner); }catch(e){}
     buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'\u2601\uFE0F Team counts saved',true); buddyMergeNote='';
   }catch(err){console.error('Team sync error',err);cloudStatus('Team sync needs attention: '+(err?.message||'unknown error'));}
   finally{cloudSyncBusy=false;}
@@ -4560,6 +4841,7 @@ function eomStabilizeIds(){
   if(!Object.keys(map).length)return;
   try{ if(typeof orderedItems!=='undefined'&&Array.isArray(orderedItems))orderedItems=orderedItems.map(function(id){return map[String(id)]||id;}); }catch(e){}
   try{ if(typeof orderHistory!=='undefined'&&Array.isArray(orderHistory))orderHistory.forEach(function(o){ if(map[String(o.itemId)])o.itemId=map[String(o.itemId)]; }); }catch(e){}
+  try{ if(typeof menuOrderLines!=='undefined'&&Array.isArray(menuOrderLines))menuOrderLines.forEach(function(l){ if(map[String(l.itemId)])l.itemId=map[String(l.itemId)]; }); }catch(e){}
 }
 function eomSnapshot(s){
   // The ORIGINAL list for this count, taken once. Scanning more after a
@@ -6129,7 +6411,62 @@ function guideParseCSV(text){
     if(!item||!n||!isFinite(qty)||qty<0||!servingUnit(item))return null;
     return Math.round(qty*n);
   }
-  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount,cleanServingValue:cleanServingValue,savedServings:savedServings,servingDaysWithCounts:servingDaysWithCounts,savedUnitServings:savedUnitServings,servingUnit:servingUnit,servingsOnHand:servingsOnHand};
+  // ── V28.56: the week math for the menu week order. Pure -- a plan
+  // is worked out from the saved menu, Mary's servings numbers and
+  // what Buddy shows on hand, and nothing here touches a count. A
+  // meal on more than one code stays separate (codes stay separate,
+  // like everywhere else in this test): it is listed for a by-hand
+  // check, never summed into a made-up quantity.
+  function weekStartOf(dateISO){
+    var p=String(dateISO||'').split('-'); if(p.length!==3)return '';
+    var d=new Date(+p[0],+p[1]-1,+p[2]); if(isNaN(d.getTime()))return '';
+    d.setDate(d.getDate()-((d.getDay()+6)%7));
+    return isoDate(d);
+  }
+  function menuWeekDates(weekStart){
+    var p=String(weekStart||'').split('-'); if(p.length!==3)return [];
+    var d=new Date(+p[0],+p[1]-1,+p[2]); if(isNaN(d.getTime()))return [];
+    var out=[]; for(var i=0;i<7;i++){var x=new Date(d);x.setDate(d.getDate()+i);out.push(isoDate(x));}
+    return out;
+  }
+  function weeksInMenu(days){
+    var seen={}, out=[];
+    (Array.isArray(days)?days:[]).forEach(function(d){
+      if(!d||d.noMeal||!d.date)return;
+      var w=weekStartOf(d.date); if(w&&!seen[w]){seen[w]=1;out.push(w);}
+    });
+    return out.sort();
+  }
+  function weekOrderPlan(groups,servings,unitServings,inv,weekStart){
+    var plan={lines:[],multi:[],needsServings:[],needsPerUnit:[],notLinked:[],missingItem:[],covered:0};
+    // Needs add up per item first: two meals can point at the same
+    // case, and what's on hand can only be taken off ONCE.
+    var needByItem={}, itemById={};
+    (Array.isArray(groups)?groups:[]).forEach(function(g){
+      var dates=(g.dates||[]).filter(function(d){return weekStartOf(d)===weekStart;});
+      if(!dates.length)return;
+      var need=0, missing=false;
+      dates.forEach(function(d){var n=cleanServingValue(servings&&servings[d]);if(n==null)missing=true;else need+=n;});
+      if(missing){plan.needsServings.push(g.text);return;}
+      if(!g.itemIds||!g.itemIds.length){plan.notLinked.push(g.text);return;}
+      if(g.itemIds.length>1){plan.multi.push(g.text);return;}
+      var id=String(g.itemIds[0]);
+      var item=(inv||[]).find(function(x){return String(x.id)===id;})||null;
+      if(!item){plan.missingItem.push(g.text);return;}
+      needByItem[id]=(needByItem[id]||0)+need; itemById[id]=item;
+    });
+    Object.keys(needByItem).forEach(function(id){
+      var item=itemById[id];
+      var perUnit=cleanServingValue(unitServings&&unitServings[id]);
+      var onHand=servingsOnHand(item,perUnit);
+      if(perUnit==null||onHand==null){plan.needsPerUnit.push(item.name);return;}
+      var units=Math.ceil(Math.max(0,needByItem[id]-onHand)/perUnit);
+      if(units>0)plan.lines.push({itemId:id,qty:units}); else plan.covered++;
+    });
+    plan.lines.sort(function(a,b){return a.itemId<b.itemId?-1:1;});
+    return plan;
+  }
+  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount,cleanServingValue:cleanServingValue,savedServings:savedServings,servingDaysWithCounts:servingDaysWithCounts,savedUnitServings:savedUnitServings,servingUnit:servingUnit,servingsOnHand:servingsOnHand,weekStartOf:weekStartOf,menuWeekDates:menuWeekDates,weeksInMenu:weeksInMenu,weekOrderPlan:weekOrderPlan};
 
   function storageKey(){return 'ibMenuTest:'+String(testUser&&testUser.id||'');}
   function loadSaved(){try{var d=JSON.parse(localStorage.getItem(storageKey())||'null');return d&&Array.isArray(d.days)?d:null;}catch(e){return null;}}
@@ -6181,6 +6518,10 @@ function guideParseCSV(text){
     var servings=savedServings(data), unitServings=savedUnitServings(data);
     var servingDates=data.days.filter(function(d){return d&&!d.noMeal&&(menuView!=='week'||week.indexOf(d.date)>=0);})
       .map(function(d){return d.date;}).filter(function(d,i,a){return d&&a.indexOf(d)===i;}).sort();
+    var menuWeeks=weeksInMenu(data.days);
+    var weekBlock=menuWeeks.length?'<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><h3 style="margin:0 0 4px">📅 Build a week order</h3><p class="small" style="margin:0 0 8px">Tap a week and Buddy works out what that week\u2019s menu needs, takes off what you already have, and puts the rest on your order list. The rest of the month stays saved for later weeks.</p>'
+      +menuWeeks.map(function(w){return '<button type="button" class="primary" style="display:block;width:100%;margin:6px 0" data-menu-week="'+esc2(w)+'">Build order for the week of '+esc2(servingDays(menuWeekDates(w).slice(0,5)))+'</button>';}).join('')
+      +'<div id="ibMenuWeekResult" class="small" style="margin-top:8px"></div></div>':'';
     box.innerHTML='<h3>Saved test menu</h3>'
       +'<div class="row" style="margin:8px 0"><button type="button" class="'+(menuView==='week'?'primary':'secondary')+'" id="ibMenuWeek">This week</button>'
       +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" id="ibMenuWholeMonth">Whole month</button></div>'
@@ -6215,6 +6556,7 @@ function guideParseCSV(text){
             +'<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button></div>';
         }).join('')
         :'<p class="small">Nothing served '+(menuView==='week'?'this week':'in this menu')+'.</p>')
+      +weekBlock
       +'<div id="ibMenuLinkBox"></div><button type="button" class="danger" id="ibMenuDelete">Delete this test menu</button>';
     document.getElementById('ibMenuWeek').onclick=function(){menuView='week';renderSaved();};
     document.getElementById('ibMenuWholeMonth').onclick=function(){menuView='month';renderSaved();};
@@ -6245,6 +6587,29 @@ function guideParseCSV(text){
       saveData(d);renderSaved();status('Code removed. The other codes and inventory counts were not touched.');
     };});
     document.getElementById('ibMenuDelete').onclick=function(){if(confirm('Delete this test menu? Your inventory will not be touched.')){localStorage.removeItem(storageKey());renderSaved();status('Test menu deleted. Inventory was not touched.');}};
+    box.querySelectorAll('[data-menu-week]').forEach(function(b){b.onclick=function(){buildMenuWeekOrder(b.getAttribute('data-menu-week'));};});
+  }
+  // V28.56: one tap on a week -> the plan -> the lines land on the
+  // order list (applyMenuWeekPlan, with the order list code). The
+  // rest of the month stays saved, untouched, for later weeks.
+  function buildMenuWeekOrder(weekStart){
+    var data=loadSaved(); if(!data)return;
+    var groups=combineMenuDays(data.days,data.itemLinks);
+    var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
+    var plan=weekOrderPlan(groups,savedServings(data),savedUnitServings(data),inv,weekStart);
+    var added=(typeof applyMenuWeekPlan==='function')?applyMenuWeekPlan(weekStart,plan):[];
+    var out=[];
+    if(added.length)out.push('✅ Added '+added.length+' line'+(added.length===1?'':'s')+' to your order list for the week of '+servingDays(menuWeekDates(weekStart).slice(0,5))+'.');
+    else out.push('Nothing new to add for that week.');
+    if(plan.covered)out.push('👍 '+plan.covered+' meal'+(plan.covered===1?'':'s')+' already '+(plan.covered===1?'has':'have')+' enough on hand.');
+    plan.multi.forEach(function(t){out.push('👀 '+t+' is on more than one code — codes stay separate, so check that one by hand.');});
+    plan.needsServings.forEach(function(t){out.push('✏️ '+t+' — add the servings for its days above first.');});
+    plan.needsPerUnit.forEach(function(t){out.push('✏️ '+t+' — add its servings-per-case number above first.');});
+    plan.notLinked.forEach(function(t){out.push('🔗 '+t+' — link it to a Buddy item first.');});
+    plan.missingItem.forEach(function(t){out.push('⚠️ '+t+' — its linked item is not in Buddy anymore.');});
+    var box=document.getElementById('ibMenuWeekResult');
+    if(box)box.innerHTML=out.map(function(s){return esc2(s);}).join('<br>');
+    status(added.length?('Week order built — '+added.length+' line'+(added.length===1?'':'s')+' on your order list.'):'Week order built — nothing new to add.');
   }
   function openLinker(gi){
     var data=loadSaved(); if(!data)return;

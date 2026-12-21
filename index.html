@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.57</div>
+<div class="card small no-print">Version 28.58</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -6648,15 +6648,83 @@ function guideParseCSV(text){
     input.oninput=draw; draw(); if(box.scrollIntoView)box.scrollIntoView({block:'center'}); input.focus();
   }
 
+  // V28.58 (Mary, Dec 21): the menu loader takes a PDF too — school menus
+  // come off the district website as PDFs. A PDF with real text in it is
+  // read straight from that text (positions kept, so the calendar grid
+  // still lines up); a scanned PDF falls back to rendering each page and
+  // reading it like a photo. pdf.js loads only when a PDF is picked, the
+  // same way the count-report loader already does it.
+  var MENU_PDFJS_SRC='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var MENU_PDFJS_WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  function loadMenuPdfJs(){
+    return new Promise(function(resolve,reject){
+      if(window.pdfjsLib){ resolve(window.pdfjsLib); return; }
+      var s=document.createElement('script');
+      s.src=MENU_PDFJS_SRC;
+      s.onload=function(){ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc=MENU_PDFJS_WORKER; resolve(window.pdfjsLib); }catch(e){ reject(e); } };
+      s.onerror=function(){ reject(new Error('The PDF reader could not load. Check the connection and try again.')); };
+      document.head.appendChild(s);
+    });
+  }
+  async function menuWordsFromPdf(file){
+    var lib=await loadMenuPdfJs();
+    var buf=await file.arrayBuffer();
+    var doc=await lib.getDocument({data:buf}).promise;
+    var scale=2, yOff=0, textWords=[], textItems=0, pageBlobs=[];
+    for(var p=1;p<=doc.numPages;p++){
+      var page=await doc.getPage(p);
+      var vp=page.getViewport({scale:scale});
+      var tc=await page.getTextContent();
+      var pageWords=[];
+      (tc.items||[]).forEach(function(it){
+        if(!it.str||!it.str.trim())return;
+        var tx=lib.Util.transform(vp.transform,it.transform);
+        var fh=Math.hypot(tx[2],tx[3])||Math.abs(tx[3])||12;
+        var wpx=(it.width||0)*scale;
+        pageWords.push({text:it.str,bbox:{x0:tx[4],y0:yOff+tx[5]-fh,x1:tx[4]+Math.max(wpx,it.str.length*fh*0.5),y1:yOff+tx[5]},confidence:100});
+      });
+      textItems+=pageWords.length;
+      textWords=textWords.concat(pageWords);
+      if(!pageWords.length){
+        var canvas=document.createElement('canvas');
+        canvas.width=vp.width; canvas.height=vp.height;
+        await page.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
+        var blob=await new Promise(function(res){canvas.toBlob(res,'image/png');});
+        if(blob)pageBlobs.push({blob:blob,yOff:yOff,height:vp.height});
+      }
+      yOff+=vp.height+40;
+    }
+    var joined=textWords.map(function(w){return w.text;}).join(' ');
+    if(textItems>=40&&/monday|tuesday|wednesday|thursday|friday/i.test(joined))return textWords;
+    if(!pageBlobs.length)throw new Error('Buddy could not read that PDF. Try a photo of the menu instead, or add a day by hand below.');
+    if(typeof Tesseract==='undefined')throw new Error('The on-device letter reader did not load. Check the connection and try again.');
+    var words=[];
+    for(var i=0;i<pageBlobs.length;i++){
+      status('Reading the scanned PDF page '+(i+1)+' of '+pageBlobs.length+'…');
+      var r=await Tesseract.recognize(pageBlobs[i].blob,'eng');
+      ((r&&r.data&&r.data.words)||[]).forEach(function(w){
+        if(!w||!w.bbox)return;
+        words.push({text:w.text,bbox:{x0:w.bbox.x0,y0:w.bbox.y0+pageBlobs[i].yOff,x1:w.bbox.x1,y1:w.bbox.y1+pageBlobs[i].yOff},confidence:w.confidence});
+      });
+    }
+    return words;
+  }
+
   async function readMenu(file){
     if(!file)return;
     var month=document.getElementById('ibMenuMonth').value;
     if(!month){status('Pick the menu month first.');return;}
-    if(typeof Tesseract==='undefined'){status('The on-device letter reader did not load. Check the connection and try again, or add a day by hand below.');return;}
+    var isPdf=(file.type==='application/pdf')||/\.pdf$/i.test(file.name||'');
+    if(!isPdf&&typeof Tesseract==='undefined'){status('The on-device letter reader did not load. Check the connection and try again, or add a day by hand below.');return;}
     status('Reading the menu on this device… this can take a bit.');
     try{
-      var r=await Tesseract.recognize(file,'eng',{logger:function(p){if(p&&p.status==='recognizing text')status('Reading the menu… '+Math.round((p.progress||0)*100)+'%');}});
-      var words=(r&&r.data&&r.data.words)||[];
+      var words;
+      if(isPdf){
+        words=await menuWordsFromPdf(file);
+      }else{
+        var r=await Tesseract.recognize(file,'eng',{logger:function(p){if(p&&p.status==='recognizing text')status('Reading the menu… '+Math.round((p.progress||0)*100)+'%');}});
+        words=(r&&r.data&&r.data.words)||[];
+      }
       draftDays=parseMenuWords(words,month);
       renderReview();status('Buddy found '+draftDays.length+' days. Check every day below before saving — the letter reader can misread words.');
       var rv=document.getElementById('ibMenuReview');if(rv&&rv.scrollIntoView)rv.scrollIntoView({block:'start'});
@@ -6672,8 +6740,8 @@ function guideParseCSV(text){
       +'<div id="ibMenuBody" class="hidden" style="margin-top:12px"><h2>🍽️ Menu test</h2>'
       +'<p class="small">Only your account sees this. The test menu stays on this device, and it never changes inventory counts.</p>'
       +'<label>Menu month</label><input type="month" id="ibMenuMonth" value="'+month+'">'
-      +'<div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" id="ibMenuCameraBtn">📷 Snap menu</button><button type="button" class="secondary" id="ibMenuUploadBtn">⬆️ Load menu photo</button></div>'
-      +'<input id="ibMenuCamera" type="file" accept="image/*" capture="environment" class="hidden"><input id="ibMenuUpload" type="file" accept="image/*" class="hidden">'
+      +'<div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" id="ibMenuCameraBtn">📷 Snap menu</button><button type="button" class="secondary" id="ibMenuUploadBtn">⬆️ Load menu photo or PDF</button></div>'
+      +'<input id="ibMenuCamera" type="file" accept="image/*" capture="environment" class="hidden"><input id="ibMenuUpload" type="file" accept="image/*,.pdf" class="hidden">'
       +'<div id="ibMenuStatus" class="small" style="margin:8px 0"></div><div id="ibMenuReview"></div>'
       +'<div style="border-top:1px solid #eee;margin-top:14px;padding-top:10px"><h3>Add a day by hand</h3><label>Date</label><input type="date" id="ibMenuHandDate"><label>Meal lines — one per row</label><textarea id="ibMenuHandLines" rows="4"></textarea><label class="small"><input type="checkbox" id="ibMenuHandNoMeal"> No meals served</label><br><button type="button" class="secondary" id="ibMenuHandAdd">Add to review</button></div>'
       +'<div id="ibMenuSaved" style="margin-top:14px"></div></div>';

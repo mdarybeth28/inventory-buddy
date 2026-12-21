@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.58</div>
+<div class="card small no-print">Version 28.59</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -6248,12 +6248,18 @@ function guideParseCSV(text){
 // ── Hidden menu test (one exact account only) ─────────────────────────
 // This is a test, not a customer feature. The button and screen are only
 // created after the signed-in, non-helper account matches a one-way hash.
-// Test menus live in account-keyed storage on this device. Nothing here
-// creates inventory items or changes a count.
+// V28.59 (Mary, Dec 21): the saved test menu lives on her account, so
+// it is there on her phone and her computer both ("need it to save in
+// the website"). Each device keeps its own copy too; the newest copy
+// wins. Until the small database update is pasted in (the
+// menu_test_data table), it simply stays on the device that saved it
+// and a plain note says so. Nothing here creates inventory items or
+// changes a count.
 (function(){
   'use strict';
   var GATE_HASH='adcbbd39b637bce5dbbf17f09be56a108c568b96ce0a8b825bdd0d6968d2bb10';
-  var testUser=null, draftDays=[], linkTarget=null, menuView='month', renderedGroups=[];
+  var testUser=null, draftDays=[], linkTarget=null, menuView='week', menuWeekSel=null, renderedGroups=[];
+  var cloudTableMissing=false, cloudPulledFor=null;
 
   function esc2(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function pad(n){return String(n).padStart(2,'0');}
@@ -6452,13 +6458,13 @@ function guideParseCSV(text){
     });
     return out.sort();
   }
-  function weekOrderPlan(groups,servings,unitServings,inv,weekStart){
+  function weekOrderPlan(groups,servings,unitServings,inv,weekStart,onlyDates){
     var plan={lines:[],multi:[],needsServings:[],needsPerUnit:[],notLinked:[],missingItem:[],covered:0};
     // Needs add up per item first: two meals can point at the same
     // case, and what's on hand can only be taken off ONCE.
     var needByItem={}, itemById={};
     (Array.isArray(groups)?groups:[]).forEach(function(g){
-      var dates=(g.dates||[]).filter(function(d){return weekStartOf(d)===weekStart;});
+      var dates=(g.dates||[]).filter(function(d){return weekStartOf(d)===weekStart&&(!onlyDates||onlyDates.indexOf(d)>=0);});
       if(!dates.length)return;
       var need=0, missing=false;
       dates.forEach(function(d){var n=cleanServingValue(servings&&servings[d]);if(n==null)missing=true;else need+=n;});
@@ -6481,12 +6487,106 @@ function guideParseCSV(text){
     plan.lines.sort(function(a,b){return a.itemId<b.itemId?-1:1;});
     return plan;
   }
-  window.__ibMenuTestPure={parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount,cleanServingValue:cleanServingValue,savedServings:savedServings,servingDaysWithCounts:servingDaysWithCounts,savedUnitServings:savedUnitServings,servingUnit:servingUnit,servingsOnHand:servingsOnHand,weekStartOf:weekStartOf,menuWeekDates:menuWeekDates,weeksInMenu:weeksInMenu,weekOrderPlan:weekOrderPlan};
+  // ── V28.59: the menu's account home (pure parts) ──────────────────
+  // One row per account in menu_test_data: the whole saved menu as
+  // jsonb. Newest copy wins, by the modifiedAt stamp saveData puts on
+  // every save (savedAt on older copies). A delete leaves a tombstone
+  // time on the device, so a copy still sitting in the account from
+  // before the delete can never bring the menu back; a menu saved on
+  // the other device AFTER the delete is newer than the tombstone and
+  // does come in. A missing table (the database update not pasted in
+  // yet) is not an error to Mary -- the menu just stays on this device.
+  function menuStamp(d){ if(!d)return 0; var t=Date.parse(d.modifiedAt||d.savedAt||''); return isFinite(t)?t:0; }
+  function menuCloudDecision(local,cloud,deletedAt){
+    var ls=menuStamp(local), cs=menuStamp(cloud), ds=deletedAt?(Date.parse(deletedAt)||0):0;
+    if(local&&cloud){ if(cs>ls)return 'pull'; if(ls>cs)return 'push'; return 'none'; }
+    if(local)return 'push';
+    if(cloud)return (ds&&ds>=cs)?'delete-cloud':'pull';
+    return 'none';
+  }
+  function menuTestTableMissingErr(e){ var m=String((e&&e.message)||e||''); return !!((e&&e.code==='PGRST205')||(/menu_test_data/.test(m)&&/(find|exist|schema cache|relation)/i.test(m))); }
+  // Re-saving a freshly loaded menu keeps the links and servings that
+  // were already saved -- only the month and days are replaced.
+  function mergeMenuSave(prev,month,days,nowIso){
+    var d={}, k; if(prev)for(k in prev)d[k]=prev[k];
+    d.month=month; d.days=days; d.savedAt=nowIso; return d;
+  }
+  function pushMenuToCloud(client,userId,d){
+    if(!client||!userId||!d)return Promise.resolve({ok:false,missing:false});
+    var row={user_id:userId,data:JSON.parse(JSON.stringify(d)),updated_at:d.modifiedAt||d.savedAt||new Date().toISOString()};
+    return Promise.resolve(client.from('menu_test_data').upsert(row,{onConflict:'user_id'}))
+      .then(function(r){ if(r&&r.error)throw r.error; return {ok:true,missing:false}; })
+      .catch(function(e){ return {ok:false,missing:menuTestTableMissingErr(e)}; });
+  }
+  function pullMenuFromCloud(client,userId){
+    if(!client||!userId)return Promise.resolve({ok:false,missing:false,data:null});
+    return Promise.resolve(client.from('menu_test_data').select('data,updated_at').eq('user_id',userId).maybeSingle())
+      .then(function(r){
+        if(r&&r.error)throw r.error;
+        var row=r&&r.data, d=row&&row.data;
+        if(d&&Array.isArray(d.days)){ if(!menuStamp(d)&&row.updated_at)d.modifiedAt=row.updated_at; return {ok:true,missing:false,data:d}; }
+        return {ok:true,missing:false,data:null};
+      })
+      .catch(function(e){ return {ok:false,missing:menuTestTableMissingErr(e),data:null}; });
+  }
+  function deleteMenuFromCloud(client,userId){
+    if(!client||!userId)return Promise.resolve({ok:false,missing:false});
+    return Promise.resolve(client.from('menu_test_data').delete().eq('user_id',userId))
+      .then(function(r){ if(r&&r.error)throw r.error; return {ok:true,missing:false}; })
+      .catch(function(e){ return {ok:false,missing:menuTestTableMissingErr(e)}; });
+  }
+  window.__ibMenuTestPure={menuStamp:menuStamp,menuCloudDecision:menuCloudDecision,menuTestTableMissingErr:menuTestTableMissingErr,mergeMenuSave:mergeMenuSave,pushMenuToCloud:pushMenuToCloud,pullMenuFromCloud:pullMenuFromCloud,deleteMenuFromCloud:deleteMenuFromCloud,parseMenuWords:parseMenuWords,stockFlag:stockFlag,cleanMenuText:cleanMenuText,menuKey:menuKey,combineMenuDays:combineMenuDays,servingDays:servingDays,servingWeek:servingWeek,combinedCount:combinedCount,cleanServingValue:cleanServingValue,savedServings:savedServings,servingDaysWithCounts:servingDaysWithCounts,savedUnitServings:savedUnitServings,servingUnit:servingUnit,servingsOnHand:servingsOnHand,weekStartOf:weekStartOf,menuWeekDates:menuWeekDates,weeksInMenu:weeksInMenu,weekOrderPlan:weekOrderPlan};
 
   function storageKey(){return 'ibMenuTest:'+String(testUser&&testUser.id||'');}
+  function deletedKey(){return 'ibMenuTestDeleted:'+String(testUser&&testUser.id||'');}
   function loadSaved(){try{var d=JSON.parse(localStorage.getItem(storageKey())||'null');return d&&Array.isArray(d.days)?d:null;}catch(e){return null;}}
-  function saveData(d){localStorage.setItem(storageKey(),JSON.stringify(d));}
   function status(s){var e=document.getElementById('ibMenuStatus');if(e)e.textContent=s||'';}
+  function cloudNote(){
+    var e=document.getElementById('ibMenuCloudNote'); if(!e)return;
+    e.textContent=cloudTableMissing?'Your menu is only on this device for now — it will save to your account, so it is on your phone and computer both, once the small database update is pasted in.':'';
+  }
+  function noteCloudResult(r){
+    if(r&&r.ok){ if(cloudTableMissing){cloudTableMissing=false;cloudNote();} }
+    else if(r&&r.missing){ cloudTableMissing=true; cloudNote(); }
+  }
+  // Every save lands on this device first, then rides up to her account
+  // in the background. The account copy never blocks or undoes the
+  // device copy; the returned promise only says whether it got there.
+  function saveData(d){
+    var now=new Date().toISOString();
+    if(!d.savedAt)d.savedAt=now;
+    d.modifiedAt=now;
+    localStorage.setItem(storageKey(),JSON.stringify(d));
+    try{localStorage.removeItem(deletedKey());}catch(e){}
+    var p=pushMenuToCloud(typeof inventoryBuddySupabase!=='undefined'?inventoryBuddySupabase:null,testUser&&testUser.id,d);
+    p.then(noteCloudResult);
+    return p;
+  }
+  // Once per unlock: bring the account copy and this device's copy
+  // together, newest wins. Runs after the gate lets Mary in; a delete
+  // later in the same visit cannot be undone by this, because it has
+  // already run -- and the tombstone covers every later visit too.
+  function syncMenuCloudOnce(){
+    if(!testUser||cloudPulledFor===testUser.id)return;
+    cloudPulledFor=testUser.id;
+    var userId=testUser.id;
+    pullMenuFromCloud(typeof inventoryBuddySupabase!=='undefined'?inventoryBuddySupabase:null,userId).then(function(r){
+      noteCloudResult(r);
+      if(!r.ok||!testUser||testUser.id!==userId)return;
+      var local=loadSaved(), deletedAt=null;
+      try{deletedAt=localStorage.getItem(deletedKey());}catch(e){}
+      var what=menuCloudDecision(local,r.data,deletedAt);
+      if(what==='pull'){
+        localStorage.setItem(storageKey(),JSON.stringify(r.data));
+        try{localStorage.removeItem(deletedKey());}catch(e){}
+        renderSaved(); status('Your saved menu came in from your account. Inventory counts were not touched.');
+      }else if(what==='push'&&local){
+        pushMenuToCloud(inventoryBuddySupabase,userId,local).then(noteCloudResult);
+      }else if(what==='delete-cloud'){
+        deleteMenuFromCloud(inventoryBuddySupabase,userId).then(noteCloudResult);
+      }
+    });
+  }
 
   function renderReview(){
     var box=document.getElementById('ibMenuReview'); if(!box)return;
@@ -6505,8 +6605,12 @@ function guideParseCSV(text){
     document.getElementById('ibMenuSave').onclick=function(){
       collectReview();
       var month=document.getElementById('ibMenuMonth').value;
-      saveData({month:month,days:draftDays,savedAt:new Date().toISOString()});
+      var p=saveData(mergeMenuSave(loadSaved(),month,draftDays,new Date().toISOString()));
       draftDays=[];renderReview();renderSaved();status('Test menu saved on this device. Inventory counts were not touched.');
+      p.then(function(r){
+        status(r&&r.ok?'Test menu saved to your account — it will be on your phone and computer both. Inventory counts were not touched.'
+                      :'Test menu saved on this device for now. Inventory counts were not touched.');
+      });
     };
   }
   function collectReview(){
@@ -6520,9 +6624,19 @@ function guideParseCSV(text){
   function renderSaved(){
     var box=document.getElementById('ibMenuSaved'); if(!box)return;
     var data=loadSaved();
-    if(!data||!data.days.length){box.innerHTML='<p class="small">No test menu saved on this device yet.</p>';return;}
+    if(!data||!data.days.length){box.innerHTML='<p class="small">No test menu saved yet.</p>';return;}
     var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
+    var menuWeeksAll=weeksInMenu(data.days);
     var week=servingWeek();
+    if(menuView==='week'){
+      // Mary (Dec 21): the list follows the week she picks, not just the
+      // calendar week — pick a week, see that week's dishes and days.
+      if(!menuWeekSel||menuWeeksAll.indexOf(menuWeekSel)<0){
+        var todayIso=isoDate(new Date());
+        menuWeekSel=menuWeeksAll.filter(function(w){return menuWeekDates(w).indexOf(todayIso)>=0;})[0]||menuWeeksAll[0]||null;
+      }
+      if(menuWeekSel)week=menuWeekDates(menuWeekSel);
+    }
     var groups=combineMenuDays(data.days,data.itemLinks);
     if(menuView==='week'){
       groups=groups.map(function(g){var c={key:g.key,text:g.text,itemIds:g.itemIds.slice(),dates:g.dates.filter(function(d){return week.indexOf(d)>=0;})};return c;})
@@ -6536,13 +6650,17 @@ function guideParseCSV(text){
     var menuWeeks=weeksInMenu(data.days);
     var weekBlock=menuWeeks.length?'<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><h3 style="margin:0 0 4px">📅 Build a week order</h3><p class="small" style="margin:0 0 8px">Tap a week and Buddy works out what that week\u2019s menu needs, takes off what you already have, and puts the rest on your order list. The rest of the month stays saved for later weeks.</p>'
       +menuWeeks.map(function(w){return '<button type="button" class="primary" style="display:block;width:100%;margin:6px 0" data-menu-week="'+esc2(w)+'">Build order for the week of '+esc2(servingDays(menuWeekDates(w).slice(0,5)))+'</button>';}).join('')
+      +'<div style="border-top:1px solid #c2f4d6;margin-top:10px;padding-top:10px"><p class="small" style="margin:0 0 8px"><b>Or pick your own dates:</b> an order from one date to another.</p>'
+      +'<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1">From <input type="date" id="ibMenuFrom" style="margin:4px 0 0"></label>'
+      +'<label style="margin:0;flex:1">To <input type="date" id="ibMenuTo" style="margin:4px 0 0"></label></div>'
+      +'<button type="button" class="primary" style="display:block;width:100%;margin:6px 0" id="ibMenuRangeBtn">Build order for these dates</button></div>'
       +'<div id="ibMenuWeekResult" class="small" style="margin-top:8px"></div></div>':'';
     box.innerHTML='<h3>Saved test menu</h3>'
-      +'<div class="row" style="margin:8px 0"><button type="button" class="'+(menuView==='week'?'primary':'secondary')+'" id="ibMenuWeek">This week</button>'
-      +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" id="ibMenuWholeMonth">Whole month</button></div>'
+      +'<div style="margin:8px 0">'+menuWeeksAll.map(function(w){return '<button type="button" class="'+((menuView==='week'&&menuWeekSel===w)?'primary':'secondary')+'" style="display:block;width:100%;margin:6px 0" data-menu-pick-week="'+esc2(w)+'">Week of '+esc2(servingDays(menuWeekDates(w).slice(0,5)))+'</button>';}).join('')
+      +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" style="display:block;width:100%;margin:6px 0" id="ibMenuWholeMonth">Whole month</button></div>'
       +(menuView==='week'?'<p class="small">'+esc2(servingDays(week))+'</p>':'')
       +(noMeals.length?'<p class="small">🚫 No meals: '+esc2(servingDays(noMeals.map(function(d){return d.date;})))+'</p>':'')
-      +(servingDates.length?'<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:10px 0"><h3 style="margin:0 0 4px">Servings needed</h3><p class="small" style="margin:0 0 8px">One number for each serving day. Leave a day blank if you do not need it.</p>'
+      +(servingDates.length?'<div id="ibMenuServingsBox" style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:10px 0"><h3 style="margin:0 0 4px">Servings needed</h3><p class="small" style="margin:0 0 8px">One number for each serving day. Leave a day blank if you do not need it.</p>'
         +servingDates.map(function(d){return '<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1" for="ibMenuServings-'+esc2(d)+'">'+esc2(servingDays([d]))+'</label><input id="ibMenuServings-'+esc2(d)+'" data-menu-servings="'+esc2(d)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(servings[d]||'')+'" style="width:120px;margin:0"></div>';}).join('')
         +'<button type="button" class="primary" id="ibMenuSaveServings" style="margin-top:8px">💾 Save servings</button></div>':'')
       +(groups.length?groups.map(function(g,gi){
@@ -6563,17 +6681,18 @@ function guideParseCSV(text){
               +'<div class="row" style="gap:8px;margin:6px 0"><label style="margin:0;flex:1">'+(unitOne?'Servings per '+esc2(unitOne):'Servings in one')+' <span class="small">(optional)</span></label><input data-menu-unit-servings="'+esc2(id)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(perUnit||'')+'" style="width:110px;margin:0"></div>'
               +'<button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
           }).join('');
-          return '<div style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
+          return '<div id="ibMenuDish-'+esc2(g.key.replace(/\s+/g,'-'))+'" style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
             +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDaysWithCounts(g.dates,servings))+'</div>'
             +codes
             +(g.itemIds.length>1?(total?'<div class="small"><b>Together: '+esc2(total.qty)+' '+esc2(total.unit)+'.</b> Each code keeps its own minimum.</div>'
                                        :'<div class="small">Codes stay separate — Buddy cannot safely add different or missing units.</div>'):'')
-            +'<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button></div>';
+            +'<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button>'
+            +' <button type="button" class="danger" style="margin-top:8px" data-menu-remove-dish="'+gi+'">🗑 Take off the menu</button></div>';
         }).join('')
         :'<p class="small">Nothing served '+(menuView==='week'?'this week':'in this menu')+'.</p>')
       +weekBlock
       +'<div id="ibMenuLinkBox"></div><button type="button" class="danger" id="ibMenuDelete">Delete this test menu</button>';
-    document.getElementById('ibMenuWeek').onclick=function(){menuView='week';renderSaved();};
+    box.querySelectorAll('[data-menu-pick-week]').forEach(function(b){b.onclick=function(){menuView='week';menuWeekSel=b.getAttribute('data-menu-pick-week');renderSaved();};});
     document.getElementById('ibMenuWholeMonth').onclick=function(){menuView='month';renderSaved();};
     var saveServings=document.getElementById('ibMenuSaveServings');
     if(saveServings)saveServings.onclick=function(){
@@ -6601,8 +6720,27 @@ function guideParseCSV(text){
       d.itemLinks[g.key]=g.itemIds.filter(function(_,i){return i!==+p[1];});
       saveData(d);renderSaved();status('Code removed. The other codes and inventory counts were not touched.');
     };});
-    document.getElementById('ibMenuDelete').onclick=function(){if(confirm('Delete this test menu? Your inventory will not be touched.')){localStorage.removeItem(storageKey());renderSaved();status('Test menu deleted. Inventory was not touched.');}};
+    box.querySelectorAll('[data-menu-remove-dish]').forEach(function(b){b.onclick=function(){
+      var g=renderedGroups[+b.getAttribute('data-menu-remove-dish')]; if(!g)return;
+      if(!confirm('Take "'+g.text+'" off this menu? It comes off every day it was served. Your inventory will not be touched.'))return;
+      var d=loadSaved(); if(!d)return;
+      (Array.isArray(d.days)?d.days:[]).forEach(function(day){if(day&&Array.isArray(day.lines))day.lines=day.lines.filter(function(l){return menuKey(l&&l.text)!==g.key;});});
+      if(d.itemLinks)delete d.itemLinks[g.key];
+      saveData(d);renderSaved();status('"'+g.text+'" is off the menu. Inventory was not touched.');
+    };});
+    document.getElementById('ibMenuDelete').onclick=function(){
+      if(!confirm('Delete this test menu? Your inventory will not be touched.'))return;
+      localStorage.removeItem(storageKey());
+      try{localStorage.setItem(deletedKey(),new Date().toISOString());}catch(e){}
+      renderSaved();status('Test menu deleted. Inventory was not touched.');
+      deleteMenuFromCloud(typeof inventoryBuddySupabase!=='undefined'?inventoryBuddySupabase:null,testUser&&testUser.id).then(noteCloudResult);
+    };
     box.querySelectorAll('[data-menu-week]').forEach(function(b){b.onclick=function(){buildMenuWeekOrder(b.getAttribute('data-menu-week'));};});
+    var rangeBtn=document.getElementById('ibMenuRangeBtn');
+    if(rangeBtn)rangeBtn.onclick=function(){
+      var f=document.getElementById('ibMenuFrom'), t=document.getElementById('ibMenuTo');
+      buildMenuRangeOrder(f?f.value:'',t?t.value:'');
+    };
   }
   // V28.56: one tap on a week -> the plan -> the lines land on the
   // order list (applyMenuWeekPlan, with the order list code). The
@@ -6613,18 +6751,54 @@ function guideParseCSV(text){
     var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
     var plan=weekOrderPlan(groups,savedServings(data),savedUnitServings(data),inv,weekStart);
     var added=(typeof applyMenuWeekPlan==='function')?applyMenuWeekPlan(weekStart,plan):[];
+    showPlanResult(added,plan,'the week of '+servingDays(menuWeekDates(weekStart).slice(0,5)));
+  }
+  // Mary (Dec 21): an order from one date to another, not just whole
+  // weeks. The range is built week by week under the hood, so the
+  // lines land on the order list under their real weeks and clear
+  // after their own week ends, same as a week build.
+  function buildMenuRangeOrder(from,to){
+    var data=loadSaved(); if(!data)return;
+    if(!from||!to){status('Pick a From date and a To date first.');return;}
+    if(to<from){status('The To date is before the From date — swap them and try again.');return;}
+    var groups=combineMenuDays(data.days,data.itemLinks);
+    var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
+    var servings=savedServings(data), unitServings=savedUnitServings(data);
+    var inRange={}; (data.days||[]).forEach(function(d){if(d&&d.date&&d.date>=from&&d.date<=to)inRange[d.date]=1;});
+    var onlyDates=Object.keys(inRange).sort();
+    if(!onlyDates.length){status('No menu days in those dates. Nothing was built.');return;}
+    var added=[], merged={lines:[],multi:[],needsServings:[],needsPerUnit:[],notLinked:[],missingItem:[],covered:0};
+    var seen={};
+    var w0=weekStartOf(from), wEnd=weekStartOf(to);
+    for(var w=w0;w<=wEnd;){
+      var plan=weekOrderPlan(groups,servings,unitServings,inv,w,onlyDates);
+      var a=(typeof applyMenuWeekPlan==='function')?applyMenuWeekPlan(w,plan):[];
+      added=added.concat(a);
+      merged.covered+=plan.covered||0;
+      ['multi','needsServings','needsPerUnit','notLinked','missingItem'].forEach(function(k){plan[k].forEach(function(t){if(!seen[k+':'+t]){seen[k+':'+t]=1;merged[k].push(t);}});});
+      var p=w.split('-'), nd=new Date(+p[0],+p[1]-1,+p[2]); nd.setDate(nd.getDate()+7); w=isoDate(nd);
+    }
+    showPlanResult(added,merged,servingDays([from])+' to '+servingDays([to]));
+  }
+  function showPlanResult(added,plan,whenLabel){
     var out=[];
-    if(added.length)out.push('✅ Added '+added.length+' line'+(added.length===1?'':'s')+' to your order list for the week of '+servingDays(menuWeekDates(weekStart).slice(0,5))+'.');
-    else out.push('Nothing new to add for that week.');
+    if(added.length)out.push('✅ Added '+added.length+' line'+(added.length===1?'':'s')+' to your order list for '+whenLabel+'.');
+    else out.push('Nothing new to add for '+whenLabel+'.');
     if(plan.covered)out.push('👍 '+plan.covered+' meal'+(plan.covered===1?'':'s')+' already '+(plan.covered===1?'has':'have')+' enough on hand.');
     plan.multi.forEach(function(t){out.push('👀 '+t+' is on more than one code — codes stay separate, so check that one by hand.');});
-    plan.needsServings.forEach(function(t){out.push('✏️ '+t+' — add the servings for its days above first.');});
-    plan.needsPerUnit.forEach(function(t){out.push('✏️ '+t+' — add its servings-per-case number above first.');});
-    plan.notLinked.forEach(function(t){out.push('🔗 '+t+' — link it to a Buddy item first.');});
-    plan.missingItem.forEach(function(t){out.push('⚠️ '+t+' — its linked item is not in Buddy anymore.');});
+    out=out.map(function(s){return esc2(s);});
+    var dishBtn=function(t,label,attr){return '<button type="button" class="secondary" style="display:block;width:100%;text-align:left;margin:4px 0" '+attr+'>'+esc2(label)+'</button>';};
+    plan.needsServings.forEach(function(t){out.push(dishBtn(t,'✏️ '+t+' — add the servings for its days above first. Tap to go there.','data-menu-goto-servings="1"'));});
+    plan.needsPerUnit.forEach(function(t){out.push(dishBtn(t,'✏️ '+t+' — add its servings-per-case number above first. Tap to go there.','data-menu-goto-dish="'+esc2(menuKey(t).replace(/\s+/g,'-'))+'"'));});
+    plan.notLinked.forEach(function(t){out.push(dishBtn(t,'🔗 '+t+' — link it to a Buddy item first. Tap to go there.','data-menu-goto-dish="'+esc2(menuKey(t).replace(/\s+/g,'-'))+'"'));});
+    plan.missingItem.forEach(function(t){out.push(dishBtn(t,'⚠️ '+t+' — its linked item is not in Buddy anymore. Tap to go there.','data-menu-goto-dish="'+esc2(menuKey(t).replace(/\s+/g,'-'))+'"'));});
     var box=document.getElementById('ibMenuWeekResult');
-    if(box)box.innerHTML=out.map(function(s){return esc2(s);}).join('<br>');
-    status(added.length?('Week order built — '+added.length+' line'+(added.length===1?'':'s')+' on your order list.'):'Week order built — nothing new to add.');
+    if(box){box.innerHTML=out.join('<br>');
+      var flash=function(el){if(!el)return; el.scrollIntoView({block:'center'}); var old=el.style.outline; el.style.outline='3px solid #177245'; setTimeout(function(){el.style.outline=old;},1600);};
+      box.querySelectorAll('[data-menu-goto-servings]').forEach(function(b){b.onclick=function(){flash(document.getElementById('ibMenuServingsBox'));};});
+      box.querySelectorAll('[data-menu-goto-dish]').forEach(function(b){b.onclick=function(){flash(document.getElementById('ibMenuDish-'+b.getAttribute('data-menu-goto-dish')));};});
+    }
+    status(added.length?('Order built — '+added.length+' line'+(added.length===1?'':'s')+' on your order list.'):'Order built — nothing new to add.');
   }
   function openLinker(gi){
     var data=loadSaved(); if(!data)return;
@@ -6738,14 +6912,15 @@ function guideParseCSV(text){
     var now=new Date(), month=now.getFullYear()+'-'+pad(now.getMonth()+1);
     sec.innerHTML='<button type="button" class="secondary" style="width:100%;text-align:left;font-size:1.05em" id="ibMenuToggle">🧪 Menu test — just for Mary <span style="float:right">▸ tap to open</span></button>'
       +'<div id="ibMenuBody" class="hidden" style="margin-top:12px"><h2>🍽️ Menu test</h2>'
-      +'<p class="small">Only your account sees this. The test menu stays on this device, and it never changes inventory counts.</p>'
+      +'<p class="small">Only your account sees this. The test menu saves to your account, so it is on your phone and computer both, and it never changes inventory counts.</p>'
       +'<label>Menu month</label><input type="month" id="ibMenuMonth" value="'+month+'">'
       +'<div class="row" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="primary" id="ibMenuCameraBtn">📷 Snap menu</button><button type="button" class="secondary" id="ibMenuUploadBtn">⬆️ Load menu photo or PDF</button></div>'
       +'<input id="ibMenuCamera" type="file" accept="image/*" capture="environment" class="hidden"><input id="ibMenuUpload" type="file" accept="image/*,.pdf" class="hidden">'
-      +'<div id="ibMenuStatus" class="small" style="margin:8px 0"></div><div id="ibMenuReview"></div>'
+      +'<div id="ibMenuStatus" class="small" style="margin:8px 0"></div><div id="ibMenuCloudNote" class="small" style="margin:8px 0"></div><div id="ibMenuReview"></div>'
       +'<div style="border-top:1px solid #eee;margin-top:14px;padding-top:10px"><h3>Add a day by hand</h3><label>Date</label><input type="date" id="ibMenuHandDate"><label>Meal lines — one per row</label><textarea id="ibMenuHandLines" rows="4"></textarea><label class="small"><input type="checkbox" id="ibMenuHandNoMeal"> No meals served</label><br><button type="button" class="secondary" id="ibMenuHandAdd">Add to review</button></div>'
       +'<div id="ibMenuSaved" style="margin-top:14px"></div></div>';
     host.parentElement.insertBefore(sec,host);
+    cloudNote();
     document.getElementById('ibMenuToggle').onclick=function(){document.getElementById('ibMenuBody').classList.toggle('hidden');renderSaved();};
     document.getElementById('ibMenuCameraBtn').onclick=function(){document.getElementById('ibMenuCamera').click();};
     document.getElementById('ibMenuUploadBtn').onclick=function(){document.getElementById('ibMenuUpload').click();};
@@ -6761,7 +6936,7 @@ function guideParseCSV(text){
       draftDays.sort(function(a,b){return a.date.localeCompare(b.date);});renderReview();status('Day added to the review. Nothing is saved yet.');
     };
   }
-  function removeUI(){var e=document.getElementById('ibMenuTestCard');if(e)e.remove();testUser=null;draftDays=[];}
+  function removeUI(){var e=document.getElementById('ibMenuTestCard');if(e)e.remove();testUser=null;draftDays=[];cloudPulledFor=null;}
   async function hashEmail(email){
     if(!window.crypto||!crypto.subtle)return '';
     var buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ib-menu-test:v1:'+String(email||'').trim().toLowerCase()));
@@ -6772,7 +6947,7 @@ function guideParseCSV(text){
       if(typeof teamMode==='function'&&teamMode()){removeUI();return;}
       var r=await inventoryBuddySupabase.auth.getUser();var user=r&&r.data&&r.data.user;
       if(!user||!user.email||await hashEmail(user.email)!==GATE_HASH){removeUI();return;}
-      testUser=user;buildUI();
+      testUser=user;buildUI();syncMenuCloudOnce();
     }catch(e){removeUI();}
   }
   window.__ibMenuTestGate={hashEmail:hashEmail,check:checkGate,hash:GATE_HASH};

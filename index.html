@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.59</div>
+<div class="card small no-print">Version 28.60</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -521,7 +521,7 @@ function markReviewed(id){
   const x=items.find(function(i){return String(i.id)===String(id);}); if(!x)return;
   const m=reviewMarkerOf(x); if(!m)return;
   if(!m.rest){ editItem(id); return; }
-  x.name=m.rest; persist();
+  x.name=m.rest; delete x.flagPhoto; persist();
 }
 function showReviewItems(){ const b=document.getElementById('searchBox'); if(b)b.value='⚠'; render(); }
 function reviewBannerHTML(){
@@ -610,6 +610,7 @@ function saveItem(){
    const existing=items.find(x=>String(x.id)===String(editingId));
    if(!existing)return alert('This item could not be found. Refresh and try again.');
    Object.assign(existing,data);
+   if(!reviewMarkerOf(existing))delete existing.flagPhoto;
  }else{
    items.push({id:Date.now(),...data});
  }
@@ -669,7 +670,7 @@ function itemHTML(i){
  ${totalUnits!==null?`<div class="small">≈ ${Number.isInteger(totalUnits)?totalUnits:totalUnits.toFixed(1)} individual units remaining</div>`:''}
  ${low&&i.orderQty?`<div class="small">Suggested order: <b>${i.orderQty} ${esc(i.unit)}</b></div>`:''}${i.barcode?`<div class="small">Item #: ${esc(i.barcode)}</div>`:''}${i.upc?`<div class="small">Stripes barcode: ${esc(i.upc)}</div>`:''}${pack>0?`<div class="small">Items per package: ${esc(pack)} units per ${esc(i.unit)}</div>`:''}${(typeof pricesOn==='function'&&pricesOn())?(itemPrice(i)!=null?`<div class="small">Price: ${fmtMoney(itemPrice(i))} · On hand ≈ ${fmtMoney(itemPrice(i)*(Number(i.qty)||0))}</div>`:`<div class="small">No price set</div>`):''}${i.supplierId?`<div class="small">Supplier: ${esc(getSupplierName(i.supplierId))}</div>`:''}</div>
  <div><button type="button" onclick="change('${i.id}',-1)">−</button><button type="button" onclick="change('${i.id}',1)">+</button></div></div>
- <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="removeItem('${i.id}')">Delete</button>${rev?`<button type="button" class="primary" onclick="markReviewed('${i.id}')">${rev.rest?'✓ Looks right':'✏️ Type its name'}</button>`:''}</div></div>`;
+ <div class="no-print"><button type="button" class="secondary" onclick="useItems('${i.id}')">🧮 Use Items</button><button type="button" class="secondary" onclick="editItem('${i.id}')">✏️ Edit</button><button type="button" class="danger owner-act" onclick="removeItem('${i.id}')">Delete</button>${rev&&i.flagPhoto?`<button type="button" class="secondary" onclick="ibViewItemPhoto('${i.id}')">📷 See the label</button>`:''}${rev?`<button type="button" class="primary" onclick="markReviewed('${i.id}')">${rev.rest?'✓ Looks right':'✏️ Type its name'}</button>`:''}</div></div>`;
 }
 function useItems(id){
  const item=items.find(i=>String(i.id)===String(id));
@@ -4016,6 +4017,28 @@ function ibQueueScanPhoto(job){
   if(st&&ibPhotoBusy)st.textContent='Photo saved in line — Buddy is reading them in order ('+ibCamPending(job.mode)+' to go). Keep scanning.';
   ibRunPhotoQueue();
 }
+// V28.60 (Mary, Dec 21): pause on a bad read. When a photo in the
+// line does not read right, the run stops right there — beep plus a
+// pause — so she can look at THAT case while it is still in front of
+// her, instead of hunting for it after twenty more boxes. The red
+// row and its saved label photo wait in the list; "Keep going" in
+// the list (or finishing the run) starts the line again.
+let ibBadReadPause=null;
+function ibWaitAfterBadRead(session,entry){
+  return new Promise(function(resolve){
+    ibBadReadPause={session:session,resolve:resolve,box:(entry&&entry.scanOrder)||''};
+    renderScanSession();
+    const iv=setInterval(function(){
+      if(!ibBadReadPause||ibBadReadPause.session!==session||scanSession!==session){ clearInterval(iv); resolve(); }
+    },600);
+  });
+}
+function ibResumeAfterBadRead(){
+  if(!ibBadReadPause)return;
+  const p=ibBadReadPause; ibBadReadPause=null;
+  renderScanSession();
+  if(p.resolve)p.resolve();
+}
 async function ibRunPhotoQueue(){
   if(ibPhotoBusy)return;
   ibPhotoBusy=true;
@@ -4023,8 +4046,18 @@ async function ibRunPhotoQueue(){
     while(ibPhotoQueue.length){
       const job=ibPhotoQueue.shift();
       ibPhotoCurrent=job;
-      try{ await ibReadQueuedPhoto(job); }catch(e){}
+      let entry=null;
+      try{ entry=await ibReadQueuedPhoto(job); }catch(e){}
       ibPhotoCurrent=null;
+      if(entry&&scanSession===job.session){
+        const flagged=(job.mode==='bulk')?bulkEntryFlags(entry).length>0:eomEntryNeedsLook(entry);
+        const moreLeft=ibPhotoQueue.some(function(j){return j.session===job.session;});
+        if(flagged&&moreLeft){
+          const st=ibCamStatusEl(job.mode);
+          if(st)st.textContent='🔴 Paused — that one did not read right'+(entry.scanOrder?(' (red box '+entry.scanOrder+')'):'')+'. Look at that case, then tap Keep going in the list.';
+          await ibWaitAfterBadRead(job.session,entry);
+        }
+      }
     }
   }finally{ ibPhotoBusy=false; ibPhotoCurrent=null; }
 }
@@ -4040,9 +4073,11 @@ async function ibReadQueuedPhoto(job){
   const more=left?(' Still reading '+left+' more photo'+(left===1?'':'s')+' in order...'):'';
   if(info&&(info.code||info.description||info.upc)){
     if(job.mode==='bulk')info.scanLocation=job.location;
-    scanSessionAdd(info);
+    const okEntry=scanSessionAdd(info);
     if(job.mode==='bulk')noteSessionScan(info.code);
     if(status)status.textContent=(job.mode==='bulk'?'Scanned: ':'Counted: ')+(info.description||info.code||'case')+' ✓ '+readerNote(info)+(job.mode==='bulk'?'Scan the next case, or file them all when you are done.':'Keep going — scan the next case.')+chemStatusNote()+more;
+    renderScanSession();
+    return okEntry;
   }else{
     // Never a silent hole in the run: the unread photo keeps its place in
     // line as a red box (bulk beeps and numbers it; type the code/name into
@@ -4052,8 +4087,11 @@ async function ibReadQueuedPhoto(job){
     if(job.mode==='bulk')bad.scanLocation=job.location;
     const entry=scanSessionAdd(bad);
     if(status)status.textContent='🔴 One photo could not be read'+(entry&&entry.scanOrder?(' — it is red box '+entry.scanOrder+' in the list'):' — it is the red row in the list')+', so nothing went missing. Type its code and name into that row, or retake that one case.'+(failed?(' ('+failed+')'):'')+more;
+    renderScanSession();
+    return entry;
   }
   renderScanSession();
+  return null;
 }
 function ibCamStillReading(mode){
   const n=ibCamPending(mode);
@@ -4467,6 +4505,15 @@ function unlockBulkBeep(){
     if(ibBeepCtx.state==='suspended')ibBeepCtx.resume();
   }catch(e){}
 }
+// V28.60 (Mary, Dec 21): "I never heard a beep — maybe because the
+// load is loaded after?" She is right about the shape of it: phones
+// only let a page make sound after a tap, and loaded photos finish
+// reading AFTER the tap is over, so the sound can still be asleep
+// when a bad read lands. While a scan session is open, every tap
+// (and every photo pick) wakes the sound again, so by the time the
+// reads land, the beep can actually play.
+document.addEventListener('pointerdown',function(){ try{ if(typeof scanSession!=='undefined'&&scanSession)unlockBulkBeep(); }catch(e){} },true);
+document.addEventListener('change',function(e){ try{ if(e&&e.target&&e.target.type==='file')unlockBulkBeep(); }catch(err){} },true);
 function bulkDoubleBeep(){
   try{ if(navigator.vibrate)navigator.vibrate([90,60,90]); }catch(e){}
   try{
@@ -4509,6 +4556,44 @@ function ibViewSessionPhoto(i){
     +'<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button type="button" class="primary" onclick="ibHideSessionPhoto();ibRetrySessionPhoto('+i+')">↻ Read it again</button> <button type="button" class="secondary" onclick="ibHideSessionPhoto()">Close</button></div>';
 }
 function ibHideSessionPhoto(){ const ov=document.getElementById('ibPhotoView'); if(ov&&ov.remove)ov.remove(); }
+// V28.60 (Mary, Dec 21): a wrong read keeps its label. During a bulk
+// run the beep says "look at this one," but in a noisy freezer the
+// crew may not hear it, and later nobody knows which box it was. So
+// when a read is flagged, a small copy of its label photo is made
+// right away and saved ON the item; the red card gets a "See the
+// label" button. When the item is fixed and the red mark clears, the
+// photo goes away with it.
+function ibFlagPhotoData(file){
+  return new Promise(function(resolve){
+    try{
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      img.onload=function(){
+        try{
+          const nw=img.naturalWidth||700, nh=img.naturalHeight||700;
+          const scale=Math.min(1,700/Math.max(nw,nh));
+          const c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(nw*scale)); c.height=Math.max(1,Math.round(nh*scale));
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL('image/jpeg',0.62));
+        }catch(err){ resolve(''); }
+      };
+      img.onerror=function(){ try{URL.revokeObjectURL(url);}catch(e){} resolve(''); };
+      img.src=url;
+    }catch(err){ resolve(''); }
+  });
+}
+function ibViewItemPhoto(id){
+  const it=(items||[]).find(function(x){return String(x.id)===String(id);});
+  if(!it||!it.flagPhoto)return;
+  let ov=document.getElementById('ibPhotoView');
+  if(!ov){ ov=document.createElement('div'); ov.id='ibPhotoView'; document.body.appendChild(ov); }
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;overflow:auto';
+  ov.innerHTML='<img src="'+it.flagPhoto+'" alt="The label photo from the scan that did not read right" style="max-width:100%;max-height:74%;border-radius:12px;background:#fff">'
+    +'<p style="color:#fff;text-align:center;margin:12px 0;max-width:520px">This is the label from when this one did not read right. Read the item number and name off it, then tap Edit on the item to fix them.</p>'
+    +'<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button type="button" class="secondary" onclick="ibHideSessionPhoto()">Close</button></div>';
+}
 async function ibRetrySessionPhoto(i){
   const s=scanSession; if(!s||!s.entries[i]||!s.entries[i].photoFile)return;
   const e=s.entries[i], file=e.photoFile;
@@ -4602,8 +4687,16 @@ function scanSessionAdd(info){
 }
 function scanEntriesHTML(){
   const s=scanSession; if(!s||!s.entries.length)return '<p class="small">Nothing scanned yet. Point the camera at each case label — every scan lands here.</p>';
-  return chemFlagHTML()+s.entries.map(function(e,i){
+  var pauseBar='';
+  if(ibBadReadPause&&ibBadReadPause.session===s){
+    pauseBar='<div style="background:#f8d7da;border:2px solid #b02a37;border-radius:12px;padding:12px;margin-bottom:10px"><b>🔴 Paused \u2014 one did not read right'+(ibBadReadPause.box?(' (red box '+esc(ibBadReadPause.box)+')'):'')+'.</b><div class="small" style="color:#842029">Look at that case while it is still in front of you. Its label photo is saved on the red item below. When you are ready, tap Keep going and the rest of the photos read in order.</div><button type="button" class="primary" style="margin-top:8px" onclick="ibResumeAfterBadRead()">\u25b6 Keep going</button></div>';
+  }
+  return pauseBar+chemFlagHTML()+s.entries.map(function(e,i){
     const bFlags=(s.mode==='bulk')?bulkEntryFlags(e):[];
+    if(e.photoFile&&!e.flagPhotoData&&!e._flagPhotoBusy&&((s.mode==='bulk'&&bFlags.length)||(s.mode!=='bulk'&&eomEntryNeedsLook(e)))){
+      e._flagPhotoBusy=true;
+      ibFlagPhotoData(e.photoFile).then(function(d){ if(d)e.flagPhotoData=d; e._flagPhotoBusy=false; });
+    }
     return '<div class="scanrow"'+(bFlags.length?' style="background:#f8d7da;border:2px solid #b02a37;border-radius:12px;padding:8px"':'')+'><input style="flex:0 0 88px" value="'+esc(e.code)+'" onchange="scanEntryEdit('+i+',\'code\',this.value)" aria-label="Item code">'
       +'<input style="flex:1;min-width:110px" value="'+esc(e.name)+'" placeholder="Item name" onchange="scanEntryEdit('+i+',\'name\',this.value)" aria-label="Item name">'
       +'<span class="small">'+(e.packText?esc(e.packText):'')+(e.upc?(' stripes '+esc(e.upc)):'')+(s.mode==='bulk'?((bulkSavedMatches(e).length&&!bFlags.length)?' <span class="badge" style="background:#d1e7dd;color:#0f5132">✓ already in your list</span>':'')+bulkFlagText(e,bFlags):scanInListTag(e.code)+(e.warn?'<b style="color:#b00020"> ⚠ check code</b>':'')+((typeof eomAddRowTag==='function')?eomAddRowTag(e,i):''))+(chemEntryIsChemical(e)?' <span class="badge" style="background:#fff3cd;color:#664d03">🧪 chemical</span>':'')+'</span>'
@@ -4740,7 +4833,7 @@ function finishBulkScan(){
       match.qty=Number(match.qty||0)+e.count; if(!match.packSize&&e.packSize)match.packSize=e.packSize; if(!match.location&&eloc)match.location=eloc; if(e.upc)learnStripesForItems(match.barcode?items.filter(function(x){return x.barcode&&String(x.barcode).trim()===String(match.barcode).trim();}):[match],e.upc,false); // V28.49: shared rules -- all spots of the code, conflicts/different refused if(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))match.price=Math.round(Number(e.price)*100)/100; matched++;
       // A row already in the list can still need a look (it is in two
       // spots in this run). Mark it red too, unless it already is.
-      if(flags.length&&!e.report&&!reviewMarkerOf(match)){ match.name=reviewMarkedName(flags[0].kind,e.scanOrder,reviewCleanName(match.name)); red++; }
+      if(flags.length&&!e.report&&!reviewMarkerOf(match)){ match.name=reviewMarkedName(flags[0].kind,e.scanOrder,reviewCleanName(match.name)); if(e.flagPhotoData)match.flagPhoto=e.flagPhotoData; red++; }
     }else{
       const base=saved[0]||null;
       // V28.49: a box filed into a new spot teaches its old spots too, and
@@ -4752,7 +4845,9 @@ function finishBulkScan(){
       const first=flags[0];
       const name=first?reviewMarkedName(first.kind,e.scanOrder,plainName):plainName;
       if(first)red++;
-      items.push({id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+idx*1000+added),name:name||reviewMarkedName('CHECK NAME',e.scanOrder,''),cat:(base&&twoSpots)?(base.cat||ecat):ecat,location:eloc,unit:(base&&twoSpots)?(base.unit||eunit):eunit,packSize:Number(e.packSize||(base?base.packSize:0)||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:freshUpc||(base?base.upc||'':''),price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:(base&&twoSpots&&base.price!==undefined?base.price:null),chemical:!!(e.chemical||(base&&base.chemical)),supplierId:''}); added++;
+      const freshItem={id:(typeof cloudUuid==='function'?cloudUuid():Date.now()+idx*1000+added),name:name||reviewMarkedName('CHECK NAME',e.scanOrder,''),cat:(base&&twoSpots)?(base.cat||ecat):ecat,location:eloc,unit:(base&&twoSpots)?(base.unit||eunit):eunit,packSize:Number(e.packSize||(base?base.packSize:0)||0),qty:e.count,min:0,orderQty:0,barcode:e.code,upc:freshUpc||(base?base.upc||'':''),price:(e.price!==undefined&&e.price!==null&&isFinite(Number(e.price)))?Math.round(Number(e.price)*100)/100:(base&&twoSpots&&base.price!==undefined?base.price:null),chemical:!!(e.chemical||(base&&base.chemical)),supplierId:''};
+      if(first&&e.flagPhotoData)freshItem.flagPhoto=e.flagPhotoData;
+      items.push(freshItem); added++;
     }
   });
   persist();
@@ -6353,6 +6448,25 @@ function guideParseCSV(text){
       .replace(/\bCom\b/g,'Corn');
   }
   function menuKey(s){return cleanMenuText(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();}
+  // V28.60 (Mary, Dec 21): kind-of word matching — Buddy guesses the
+  // item a dish means ("Baked Beans" -> "Baked Beans, with Bacon &
+  // Brown Sugar") and offers it as a one-tap link, so a whole menu
+  // does not have to be linked by hand. A guess is never linked on
+  // its own; Mary taps the one that is right.
+  function menuGuess(dishText,inv){
+    var stop={with:1,and:1,the:1,on:1,of:1,in:1};
+    var words=function(s){return String(s||'').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).filter(function(w){return w.length>=3&&!stop[w];});};
+    var dw=words(dishText); if(!dw.length)return [];
+    var scored=[];
+    (Array.isArray(inv)?inv:[]).forEach(function(it){
+      var iw=words(it&&it.name); if(!iw.length)return;
+      var hit=dw.filter(function(w){return iw.indexOf(w)>=0;}).length;
+      var score=hit/dw.length;
+      if(hit>=1&&score>=0.6)scored.push({item:it,score:score,hit:hit});
+    });
+    scored.sort(function(a,b){return (b.score-a.score)||(b.hit-a.hit);});
+    return scored.slice(0,2);
+  }
   function combineMenuDays(days,itemLinks){
     var by={}, order=[];
     (Array.isArray(days)?days:[]).forEach(function(d){
@@ -6458,17 +6572,20 @@ function guideParseCSV(text){
     });
     return out.sort();
   }
-  function weekOrderPlan(groups,servings,unitServings,inv,weekStart,onlyDates){
+  // V28.60 (Mary, Dec 21): servings are BY THE DISH, not by the day --
+  // a side is not the same as a main. When Mary builds an order she
+  // gives one servings number per dish for the whole span she picked;
+  // a dish she leaves blank is simply not part of that order.
+  function weekOrderPlan(groups,dishServings,unitServings,inv,weekStart,onlyDates){
     var plan={lines:[],multi:[],needsServings:[],needsPerUnit:[],notLinked:[],missingItem:[],covered:0};
-    // Needs add up per item first: two meals can point at the same
+    // Needs add up per item first: two dishes can point at the same
     // case, and what's on hand can only be taken off ONCE.
     var needByItem={}, itemById={};
     (Array.isArray(groups)?groups:[]).forEach(function(g){
       var dates=(g.dates||[]).filter(function(d){return weekStartOf(d)===weekStart&&(!onlyDates||onlyDates.indexOf(d)>=0);});
       if(!dates.length)return;
-      var need=0, missing=false;
-      dates.forEach(function(d){var n=cleanServingValue(servings&&servings[d]);if(n==null)missing=true;else need+=n;});
-      if(missing){plan.needsServings.push(g.text);return;}
+      var need=cleanServingValue(dishServings&&dishServings[g.key]);
+      if(need==null)return;
       if(!g.itemIds||!g.itemIds.length){plan.notLinked.push(g.text);return;}
       if(g.itemIds.length>1){plan.multi.push(g.text);return;}
       var id=String(g.itemIds[0]);
@@ -6648,7 +6765,7 @@ function guideParseCSV(text){
     var servingDates=data.days.filter(function(d){return d&&!d.noMeal&&(menuView!=='week'||week.indexOf(d.date)>=0);})
       .map(function(d){return d.date;}).filter(function(d,i,a){return d&&a.indexOf(d)===i;}).sort();
     var menuWeeks=weeksInMenu(data.days);
-    var weekBlock=menuWeeks.length?'<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><h3 style="margin:0 0 4px">📅 Build a week order</h3><p class="small" style="margin:0 0 8px">Tap a week and Buddy works out what that week\u2019s menu needs, takes off what you already have, and puts the rest on your order list. The rest of the month stays saved for later weeks.</p>'
+    var weekBlock=menuWeeks.length?'<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><h3 style="margin:0 0 4px">📅 Build a week order</h3><p class="small" style="margin:0 0 8px">Tap a week, or pick your own dates, and Buddy pulls up just the dishes in those dates. Put a servings number on each dish you want — a side is not the same as a main — and Buddy takes off what you already have and puts the rest on your order list.</p>'
       +menuWeeks.map(function(w){return '<button type="button" class="primary" style="display:block;width:100%;margin:6px 0" data-menu-week="'+esc2(w)+'">Build order for the week of '+esc2(servingDays(menuWeekDates(w).slice(0,5)))+'</button>';}).join('')
       +'<div style="border-top:1px solid #c2f4d6;margin-top:10px;padding-top:10px"><p class="small" style="margin:0 0 8px"><b>Or pick your own dates:</b> an order from one date to another.</p>'
       +'<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1">From <input type="date" id="ibMenuFrom" style="margin:4px 0 0"></label>'
@@ -6660,9 +6777,7 @@ function guideParseCSV(text){
       +'<button type="button" class="'+(menuView==='month'?'primary':'secondary')+'" style="display:block;width:100%;margin:6px 0" id="ibMenuWholeMonth">Whole month</button></div>'
       +(menuView==='week'?'<p class="small">'+esc2(servingDays(week))+'</p>':'')
       +(noMeals.length?'<p class="small">🚫 No meals: '+esc2(servingDays(noMeals.map(function(d){return d.date;})))+'</p>':'')
-      +(servingDates.length?'<div id="ibMenuServingsBox" style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:10px 0"><h3 style="margin:0 0 4px">Servings needed</h3><p class="small" style="margin:0 0 8px">One number for each serving day. Leave a day blank if you do not need it.</p>'
-        +servingDates.map(function(d){return '<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1" for="ibMenuServings-'+esc2(d)+'">'+esc2(servingDays([d]))+'</label><input id="ibMenuServings-'+esc2(d)+'" data-menu-servings="'+esc2(d)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(servings[d]||'')+'" style="width:120px;margin:0"></div>';}).join('')
-        +'<button type="button" class="primary" id="ibMenuSaveServings" style="margin-top:8px">💾 Save servings</button></div>':'')
+      +''
       +(groups.length?groups.map(function(g,gi){
           var linked=g.itemIds.map(function(id){return inv.find(function(x){return String(x.id)===String(id);})||null;});
           var total=combinedCount(linked);
@@ -6681,30 +6796,35 @@ function guideParseCSV(text){
               +'<div class="row" style="gap:8px;margin:6px 0"><label style="margin:0;flex:1">'+(unitOne?'Servings per '+esc2(unitOne):'Servings in one')+' <span class="small">(optional)</span></label><input data-menu-unit-servings="'+esc2(id)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" value="'+esc2(perUnit||'')+'" style="width:110px;margin:0"></div>'
               +'<button type="button" class="secondary" data-menu-remove-code="'+gi+':'+i+'">Remove this code</button></div>';
           }).join('');
+          // Mary (Dec 21): once a dish is linked, its codes fold into a
+          // tap-to-open drop down so the page is not so long. Unlinked
+          // dishes stay open with their Link button.
+          var togetherLine=(g.itemIds.length>1?(total?'<div class="small"><b>Together: '+esc2(total.qty)+' '+esc2(total.unit)+'.</b> Each code keeps its own minimum.</div>'
+                                       :'<div class="small">Codes stay separate — Buddy cannot safely add different or missing units.</div>'):'');
+          var linkBtn='<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button>';
+          var offBtn=' <button type="button" class="danger" style="margin-top:8px" data-menu-remove-dish="'+gi+'">🗑 Take off the menu</button>';
+          if(g.itemIds.length){
+            var names=linked.map(function(it){return it?it.name:'a code that is gone';}).join(' · ');
+            return '<div id="ibMenuDish-'+esc2(g.key.replace(/\s+/g,'-'))+'" style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
+              +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDaysWithCounts(g.dates,servings))+'</div>'
+              +'<button type="button" class="secondary" style="display:block;width:100%;text-align:left;margin-top:8px" data-menu-toggle="'+gi+'">▸ Linked: '+esc2(names)+' — tap to open</button>'
+              +'<div id="ibMenuCodes-'+gi+'" style="display:none">'+codes+togetherLine+linkBtn+'</div>'
+              +offBtn+'</div>';
+          }
+          var guesses=menuGuess(g.text,inv);
+          var guessHtml=guesses.length?'<div style="margin-top:4px">'+guesses.map(function(x){return '<button type="button" class="primary" style="display:block;width:100%;text-align:left;margin:4px 0" data-menu-suggest="'+gi+':'+esc2(x.item.id)+'">Looks like: '+esc2(x.item.name)+(x.item.barcode?' · #'+esc2(x.item.barcode):'')+' — tap to link</button>';}).join('')+'</div>':'';
           return '<div id="ibMenuDish-'+esc2(g.key.replace(/\s+/g,'-'))+'" style="border:1px solid #c2f4d6;border-radius:12px;padding:10px;margin:8px 0">'
             +'<b>'+esc2(g.text)+'</b><div class="small">Served '+esc2(servingDaysWithCounts(g.dates,servings))+'</div>'
             +codes
-            +(g.itemIds.length>1?(total?'<div class="small"><b>Together: '+esc2(total.qty)+' '+esc2(total.unit)+'.</b> Each code keeps its own minimum.</div>'
-                                       :'<div class="small">Codes stay separate — Buddy cannot safely add different or missing units.</div>'):'')
-            +'<button type="button" class="secondary" style="margin-top:8px" data-menu-link="'+gi+'">'+(g.itemIds.length?'Add another code':'Link to Buddy item')+'</button>'
-            +' <button type="button" class="danger" style="margin-top:8px" data-menu-remove-dish="'+gi+'">🗑 Take off the menu</button></div>';
+            +guessHtml
+            +linkBtn
+            +offBtn+'</div>';
         }).join('')
         :'<p class="small">Nothing served '+(menuView==='week'?'this week':'in this menu')+'.</p>')
       +weekBlock
       +'<div id="ibMenuLinkBox"></div><button type="button" class="danger" id="ibMenuDelete">Delete this test menu</button>';
     box.querySelectorAll('[data-menu-pick-week]').forEach(function(b){b.onclick=function(){menuView='week';menuWeekSel=b.getAttribute('data-menu-pick-week');renderSaved();};});
     document.getElementById('ibMenuWholeMonth').onclick=function(){menuView='month';renderSaved();};
-    var saveServings=document.getElementById('ibMenuSaveServings');
-    if(saveServings)saveServings.onclick=function(){
-      var d=loadSaved(); if(!d)return;
-      var next=savedServings(d), bad=false;
-      box.querySelectorAll('[data-menu-servings]').forEach(function(input){
-        var date=input.getAttribute('data-menu-servings'), n=cleanServingValue(input.value);
-        if(n===undefined)bad=true; else if(n===null)delete next[date]; else next[date]=n;
-      });
-      if(bad){status('Servings need to be a whole number, or leave the day blank. Nothing was saved.');return;}
-      d.servings=next; saveData(d); renderSaved(); status('Servings saved. Inventory counts were not touched.');
-    };
     box.querySelectorAll('[data-menu-unit-servings]').forEach(function(input){input.onchange=function(){
       var n=cleanServingValue(input.value);
       if(n===undefined){status('That servings number needs to be a whole number, or leave it blank. Nothing was saved.');renderSaved();return;}
@@ -6714,6 +6834,20 @@ function guideParseCSV(text){
       saveData(d); renderSaved(); status('Servings number saved in the menu test only. Inventory was not touched.');
     };});
     box.querySelectorAll('[data-menu-link]').forEach(function(b){b.onclick=function(){openLinker(+b.getAttribute('data-menu-link'));};});
+    box.querySelectorAll('[data-menu-suggest]').forEach(function(b){b.onclick=function(){
+      var attr=b.getAttribute('data-menu-suggest'), cut=attr.indexOf(':'), g=renderedGroups[+attr.slice(0,cut)]; if(!g)return;
+      var id=attr.slice(cut+1);
+      var d=loadSaved(); if(!d)return; d.itemLinks=d.itemLinks||{};
+      var ids=(d.itemLinks[g.key]||g.itemIds||[]).map(String);
+      if(ids.indexOf(id)<0)ids.push(id);
+      d.itemLinks[g.key]=ids; saveData(d); renderSaved(); status('Linked. No inventory count changed.');
+    };});
+    box.querySelectorAll('[data-menu-toggle]').forEach(function(b){b.onclick=function(){
+      var panel=document.getElementById('ibMenuCodes-'+b.getAttribute('data-menu-toggle')); if(!panel)return;
+      var open=panel.style.display!=='none';
+      panel.style.display=open?'none':'block';
+      b.textContent=(open?'▸':'▾')+b.textContent.slice(1);
+    };});
     box.querySelectorAll('[data-menu-remove-code]').forEach(function(b){b.onclick=function(){
       var p=b.getAttribute('data-menu-remove-code').split(':'), g=renderedGroups[+p[0]]; if(!g)return;
       var d=loadSaved(); d.itemLinks=d.itemLinks||{};
@@ -6746,39 +6880,82 @@ function guideParseCSV(text){
   // order list (applyMenuWeekPlan, with the order list code). The
   // rest of the month stays saved, untouched, for later weeks.
   function buildMenuWeekOrder(weekStart){
-    var data=loadSaved(); if(!data)return;
-    var groups=combineMenuDays(data.days,data.itemLinks);
-    var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    var plan=weekOrderPlan(groups,savedServings(data),savedUnitServings(data),inv,weekStart);
-    var added=(typeof applyMenuWeekPlan==='function')?applyMenuWeekPlan(weekStart,plan):[];
-    showPlanResult(added,plan,'the week of '+servingDays(menuWeekDates(weekStart).slice(0,5)));
+    openServingsStep({kind:'week',weekStart:weekStart,label:'the week of '+servingDays(menuWeekDates(weekStart).slice(0,5))});
   }
   // Mary (Dec 21): an order from one date to another, not just whole
   // weeks. The range is built week by week under the hood, so the
   // lines land on the order list under their real weeks and clear
   // after their own week ends, same as a week build.
   function buildMenuRangeOrder(from,to){
-    var data=loadSaved(); if(!data)return;
     if(!from||!to){status('Pick a From date and a To date first.');return;}
     if(to<from){status('The To date is before the From date — swap them and try again.');return;}
+    openServingsStep({kind:'range',from:from,to:to,label:servingDays([from])+' to '+servingDays([to])});
+  }
+  // V28.60: picking dates pulls up just the dishes served in those
+  // dates, like the week list — then Mary puts a servings number on
+  // each dish she wants in the order (a side is not a main), and the
+  // build runs off those numbers.
+  var pendingSpan=null;
+  function spanDates(span){
+    var data=loadSaved(); if(!data)return [];
+    var set={};
+    (data.days||[]).forEach(function(d){
+      if(!d||!d.date||d.noMeal)return;
+      if(span.kind==='week'){if(weekStartOf(d.date)===span.weekStart)set[d.date]=1;}
+      else if(d.date>=span.from&&d.date<=span.to)set[d.date]=1;
+    });
+    return Object.keys(set).sort();
+  }
+  function openServingsStep(span){
+    var data=loadSaved(); if(!data)return;
+    var dates=spanDates(span);
+    if(!dates.length){status('No menu days in those dates. Nothing to build.');return;}
+    var groups=combineMenuDays(data.days,data.itemLinks).map(function(g){
+      var c={key:g.key,text:g.text,itemIds:g.itemIds.slice(),dates:g.dates.filter(function(d){return dates.indexOf(d)>=0;})};
+      return c;
+    }).filter(function(g){return g.dates.length;});
+    if(!groups.length){status('No dishes in those dates. Nothing to build.');return;}
+    pendingSpan=span;
+    var box=document.getElementById('ibMenuWeekResult'); if(!box)return;
+    box.innerHTML='<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin-top:8px"><h3 style="margin:0 0 4px">Servings for '+esc2(span.label)+'</h3>'
+      +'<p class="small" style="margin:0 0 8px">One number for each dish — a side is not the same as a main. Leave a dish blank to leave it out of this order.</p>'
+      +groups.map(function(g){return '<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1" for="ibDishServings-'+esc2(g.key.replace(/\s+/g,'-'))+'"><b>'+esc2(g.text)+'</b><br><span class="small">Served '+esc2(servingDays(g.dates))+'</span></label><input id="ibDishServings-'+esc2(g.key.replace(/\s+/g,'-'))+'" data-dish-servings="'+esc2(g.key)+'" type="number" min="1" step="1" inputmode="numeric" placeholder="Servings" style="width:120px;margin:0"></div>';}).join('')
+      +'<button type="button" class="primary" id="ibMenuDoBuild" style="display:block;width:100%;margin-top:10px">Build the order</button></div>';
+    document.getElementById('ibMenuDoBuild').onclick=doBuildServings;
+    if(box.scrollIntoView)box.scrollIntoView({block:'center'});
+  }
+  function doBuildServings(){
+    var span=pendingSpan; if(!span)return;
+    var data=loadSaved(); if(!data)return;
+    var box=document.getElementById('ibMenuWeekResult'); if(!box)return;
+    var dishServings={}, bad=false, any=false;
+    box.querySelectorAll('[data-dish-servings]').forEach(function(input){
+      var n=cleanServingValue(input.value);
+      if(n===undefined)bad=true;
+      else if(n!==null){dishServings[input.getAttribute('data-dish-servings')]=n;any=true;}
+    });
+    if(bad){status('Servings need to be a whole number, or leave the dish blank. Nothing was built.');return;}
+    if(!any){status('Put a servings number on at least one dish first.');return;}
     var groups=combineMenuDays(data.days,data.itemLinks);
     var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
-    var servings=savedServings(data), unitServings=savedUnitServings(data);
-    var inRange={}; (data.days||[]).forEach(function(d){if(d&&d.date&&d.date>=from&&d.date<=to)inRange[d.date]=1;});
-    var onlyDates=Object.keys(inRange).sort();
-    if(!onlyDates.length){status('No menu days in those dates. Nothing was built.');return;}
+    var unitServings=savedUnitServings(data);
+    var onlyDates=(span.kind==='range')?spanDates(span):null;
+    var weeks=(span.kind==='week')?[span.weekStart]:null;
+    if(span.kind==='range'){
+      weeks=[]; var wEnd=weekStartOf(span.to);
+      for(var w=weekStartOf(span.from);w<=wEnd;){weeks.push(w); var p=w.split('-'), nd=new Date(+p[0],+p[1]-1,+p[2]); nd.setDate(nd.getDate()+7); w=isoDate(nd);}
+    }
     var added=[], merged={lines:[],multi:[],needsServings:[],needsPerUnit:[],notLinked:[],missingItem:[],covered:0};
     var seen={};
-    var w0=weekStartOf(from), wEnd=weekStartOf(to);
-    for(var w=w0;w<=wEnd;){
-      var plan=weekOrderPlan(groups,servings,unitServings,inv,w,onlyDates);
+    weeks.forEach(function(w){
+      var plan=weekOrderPlan(groups,dishServings,unitServings,inv,w,onlyDates);
       var a=(typeof applyMenuWeekPlan==='function')?applyMenuWeekPlan(w,plan):[];
       added=added.concat(a);
       merged.covered+=plan.covered||0;
       ['multi','needsServings','needsPerUnit','notLinked','missingItem'].forEach(function(k){plan[k].forEach(function(t){if(!seen[k+':'+t]){seen[k+':'+t]=1;merged[k].push(t);}});});
-      var p=w.split('-'), nd=new Date(+p[0],+p[1]-1,+p[2]); nd.setDate(nd.getDate()+7); w=isoDate(nd);
-    }
-    showPlanResult(added,merged,servingDays([from])+' to '+servingDays([to]));
+    });
+    pendingSpan=null;
+    showPlanResult(added,merged,span.label);
   }
   function showPlanResult(added,plan,whenLabel){
     var out=[];
@@ -6804,7 +6981,32 @@ function guideParseCSV(text){
     var data=loadSaved(); if(!data)return;
     var group=renderedGroups[gi]; if(!group)return; linkTarget={key:group.key};
     var box=document.getElementById('ibMenuLinkBox');
-    box.innerHTML='<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><b>Link “'+esc2(group.text)+'”</b><p class="small">Search your real Buddy items, then tap the right code. The same food can have more than one code — add another after if it needs it.</p><input type="search" id="ibMenuItemSearch" placeholder="Search item name or item #"><div id="ibMenuItemResults"></div></div>';
+    box.innerHTML='<div style="border:2px solid #177245;border-radius:12px;padding:12px;margin:12px 0"><b>Link “'+esc2(group.text)+'”</b><p class="small">Search your real Buddy items, then tap the right code. The same food can have more than one code — add another after if it needs it.</p><input type="search" id="ibMenuItemSearch" placeholder="Search item name or item #"><div id="ibMenuItemResults"></div>'
+      +'<div style="border-top:1px solid #c2f4d6;margin-top:10px;padding-top:10px"><p class="small" style="margin:0 0 6px"><b>Not in Buddy yet?</b> Add it here and it links to this dish.</p>'
+      +'<input type="text" id="ibMenuNewName" placeholder="New item name" value="'+esc2(group.text)+'">'
+      +'<div class="row" style="gap:10px;margin:6px 0"><label style="margin:0;flex:1">Counted in <select id="ibMenuNewUnit" style="margin:4px 0 0"><option value="cases">cases</option><option value="boxes">boxes</option><option value="cans">cans</option><option value="bags">bags</option><option value="packs">packs</option><option value="crates">crates</option><option value="pounds">pounds</option><option value="gallons">gallons</option><option value="each">each</option></select></label></div>'
+      +'<button type="button" class="primary" id="ibMenuAddItem" style="display:block;width:100%">➕ Add this item and link it</button></div></div>';
+    document.getElementById('ibMenuAddItem').onclick=function(){
+      var nameEl=document.getElementById('ibMenuNewName'), unitEl=document.getElementById('ibMenuNewUnit');
+      var name=nameEl?nameEl.value.trim():'';
+      if(!name){status('Type the new item\u2019s name first.');return;}
+      var inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];
+      var existing=inv.find(function(i){return String(i.name||'').trim().toLowerCase()===name.toLowerCase();});
+      var d=loadSaved(); if(!d)return; d.itemLinks=d.itemLinks||{};
+      var ids=(d.itemLinks[group.key]||group.itemIds||[]).map(String);
+      if(existing){
+        if(ids.indexOf(String(existing.id))<0)ids.push(String(existing.id));
+        d.itemLinks[group.key]=ids; saveData(d); renderSaved();
+        status('“'+existing.name+'” was already in Buddy — linked to this dish. No count changed.');
+        return;
+      }
+      var fresh={id:Date.now(),name:name,cat:'Food',unit:unitEl?unitEl.value:'cases',packSize:0,qty:0,min:0,orderQty:0,barcode:'',upc:'',supplierId:'',location:'',chemical:false,price:null};
+      items.push(fresh);
+      if(typeof persist==='function')persist();
+      ids.push(String(fresh.id));
+      d.itemLinks[group.key]=ids; saveData(d); renderSaved();
+      status('Added “'+name+'” to Buddy and linked it to this dish. Its count starts at 0 — count it like any other item.');
+    };
     var input=document.getElementById('ibMenuItemSearch');
     function draw(){
       var q=input.value.trim().toLowerCase(), inv=(typeof items!=='undefined'&&Array.isArray(items))?items:[];

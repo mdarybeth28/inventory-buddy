@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.61</div>
+<div class="card small no-print">Version 28.62</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3390,7 +3390,9 @@ async function syncMenuLinesTeam(ownerId){
 }
 // [menu-lines-sync-end]
 let buddySyncFullReplace=false;
+let buddyMergeCloudIds=null;
 async function buddyMergeBeforeSave(ownerId){
+ buddyMergeCloudIds=null;
  if(buddyForceReplace){ buddyForceReplace=false; buddyPendingDeletes=[]; buddyMergeNote=''; buddySyncFullReplace=true; return true; }
  let rows=null;
  try{
@@ -3399,6 +3401,7 @@ async function buddyMergeBeforeSave(ownerId){
   rows=r.data||[];
  }catch(e){ return false; }
  const cloudItems=buddyItemsFromRows(rows,items);
+ buddyMergeCloudIds=new Set(rows.map(function(r){return String(r.id);}));
  const m=buddyMergeItems(buddyBaseItems||[],items,cloudItems,buddyDeletedIds());
  buddyMergeNote=buddyDroppedNote(m.dropped);
  buddyPendingDeletes=m.deleteIds;
@@ -3467,13 +3470,23 @@ async function syncToCloud(allowEmpty){
   // never prune a row it has not seen.
   {
    let staleIds=(buddyPendingDeletes||[]).map(String);
-   if(buddySyncFullReplace||buddyBaseItems){
+   const have=new Set(items.map(function(i){return String(i.id);}));
+   if(buddySyncFullReplace){
+    // A restore means "this list replaces what's up there" -- only
+    // here may the cleanup look at the cloud fresh.
     const cur=await inventoryBuddySupabase.from('inventory_items').select('id').eq('user_id',user.id);
     if(cur.error)throw cur.error;
-    const have=new Set(items.map(function(i){return String(i.id);}));
     (cur.data||[]).forEach(function(r){ const id=String(r.id); if(!have.has(id)&&staleIds.indexOf(id)<0)staleIds.push(id); });
+   } else if(buddyMergeCloudIds){
+    // V28.62: the cleanup may only remove rows THIS save's merge
+    // actually saw. Dec 21, same-moment test: TEST 4 saved on the
+    // computer while TEST 5 saved on the phone; the old cleanup
+    // re-looked at the cloud mid-flight, saw TEST 5 as a stranger,
+    // and threw it away. A row another phone added after this
+    // save's merge is not in the snapshot, so it is never touched.
+    buddyMergeCloudIds.forEach(function(id){ if(!have.has(id)&&staleIds.indexOf(id)<0)staleIds.push(id); });
    }
-   buddySyncFullReplace=false; buddyPendingDeletes=[];
+   buddySyncFullReplace=false; buddyPendingDeletes=[]; buddyMergeCloudIds=null;
    if(staleIds.length){ const {error}=await inventoryBuddySupabase.from('inventory_items').delete().eq('user_id',user.id).in('id',staleIds); if(error)throw error; }
   }
   if(snapshots.length){const rows=[];snapshots.forEach(s=>{(s.items||[]).forEach(x=>{const found=items.find(i=>String(i.id)===String(x.id));if(found)rows.push({user_id:user.id,inventory_item_id:String(found.id),inventory_month:s.month+'-01',quantity:Number(x.qty)||0});});});if(rows.length){const {error}=await inventoryBuddySupabase.from('monthly_inventory').insert(rows);if(error)throw error;}}

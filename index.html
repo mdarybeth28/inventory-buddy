@@ -444,7 +444,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.63</div>
+<div class="card small no-print">Version 28.65</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -600,6 +600,13 @@ function renderMonthly(){
   document.getElementById('comparison').innerHTML=`<h3>📊 ${esc(a.month)} vs ${esc(b.month)}</h3>${rows}`;
  } else document.getElementById('comparison').innerHTML='';
 }
+// V28.65: a plain "it saved" pill, big enough to see on a phone.
+function buddyToast(msg){
+ let t=document.getElementById('buddyToast');
+ if(!t){ t=document.createElement('div'); t.id='buddyToast'; t.style.cssText='position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:1001;background:#1e7d46;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:92vw;text-align:center'; document.body.appendChild(t); }
+ t.textContent=msg; t.style.display='block';
+ clearTimeout(buddyToast._h); buddyToast._h=setTimeout(function(){ t.style.display='none'; },2600);
+}
 function saveItem(){
  const nameEl=document.getElementById('name');
  const catEl=document.getElementById('cat');
@@ -624,7 +631,16 @@ function saveItem(){
  }
  const wasEdit=!!editingId; cancelEdit();
  persist();
- if(wasEdit){show('inventory');}else{document.getElementById('formTitle').textContent='✅ Saved: '+data.name+' — add the next item';}
+ // V28.65 (Mary, Dec 21): after a save, go back up to the dashboard
+ // and SAY it saved. Before, a new item only changed the form's
+ // title line and stayed on the form -- on the phone there was no
+ // way to know it took, and on the computer it looked like the
+ // first tap did nothing, so Save got hit twice. The first tap WAS
+ // saving; the screen just never said so.
+ ['add','inventory','low','order','monthly','quick','history','suppliers','receive','boxlabel','eom'].forEach(function(x){ const el=document.getElementById(x); if(el)el.classList.add('hidden'); });
+ render();
+ window.scrollTo(0,0);
+ buddyToast('✅ Saved: '+data.name);
 }
 function editItem(id){
  const x=items.find(i=>String(i.id)===String(id));
@@ -3188,6 +3204,7 @@ const cookieAuthStorage={getItem:function(k){const parts=document.cookie.split('
 let cloudReady=false;
 let cloudSyncTimer=null;
 let cloudSyncBusy=false;
+let cloudSyncWanted=false, cloudSyncWantedEmpty=false, teamSyncWanted=false;
 function cloudStatus(text,good=false){const el=document.getElementById('cloudStatus');if(el){el.textContent=text;el.style.color=good?'#007000':'';}}
 function cloudUuid(){return (crypto&&crypto.randomUUID)?crypto.randomUUID():('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0,v=c==='x'?r:(r&3|8);return v.toString(16)}));}
 function ensureCloudIds(){
@@ -3430,14 +3447,18 @@ function buddySyncAlert(show){
  if(show&&!buddySyncAlertTimer){ buddySyncAlertTimer=setInterval(function(){ if(!document.getElementById('buddySyncAlert')){ clearInterval(buddySyncAlertTimer); buddySyncAlertTimer=null; return; } try{ syncToCloud(); }catch(e){} },30000); }
 }
 function scheduleCloudSync(){if(!cloudReady)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>syncToCloud(),500);}
-async function syncToCloud(allowEmpty){
- if(!cloudReady||cloudSyncBusy)return;const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;cloudSyncBusy=true;
+async function syncToCloud(allowEmpty,attempt){
+ attempt=attempt||0;
+ if(!cloudReady)return;
+ if(cloudSyncBusy){ cloudSyncWanted=true; if(allowEmpty)cloudSyncWantedEmpty=true; return; }
+ const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;cloudSyncBusy=true;
+ let retryIn=0;
  try{
   ensureCloudIds();
   // V28.55: pull the cloud list and merge BEFORE anything is
   // replaced. If the cloud cannot be read, save NOTHING -- a stale
   // copy must never write over the other phone's counts.
-  if(!await buddyMergeBeforeSave(user.id)){ buddySyncAlert(true); cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); return; }
+  if(!await buddyMergeBeforeSave(user.id)){ if(attempt<2){ retryIn=1200; cloudStatus('Saving hit a bump \u2014 trying again\u2026'); } else { buddySyncAlert(true); cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); } return; }
   // V26 GUARD: an automatic sync may never take the cloud from non-empty
   // to empty. A silent empty cloud read (or a lost session) once wiped a
   // list this way. Only the human pressing Sync Now may empty the cloud,
@@ -3500,7 +3521,12 @@ async function syncToCloud(allowEmpty){
   if(snapshots.length){const rows=[];snapshots.forEach(s=>{(s.items||[]).forEach(x=>{const found=items.find(i=>String(i.id)===String(x.id));if(found)rows.push({user_id:user.id,inventory_item_id:String(found.id),inventory_month:s.month+'-01',quantity:Number(x.qty)||0});});});if(rows.length){const {error}=await inventoryBuddySupabase.from('monthly_inventory').insert(rows);if(error)throw error;}}
   try{ await syncMenuLinesOwner(user.id); }catch(e){}
   buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); buddySyncAlert(false); cloudStatus(buddyMergeNote||'☁️ Synced to the cloud',true); buddyMergeNote='';
- }catch(err){console.error('Cloud sync error',err);buddySyncAlert(true);cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error'));}finally{cloudSyncBusy=false;}
+ }catch(err){console.error('Cloud sync error',err); if(attempt<2){ retryIn=1200; cloudStatus('Saving hit a bump \u2014 trying again\u2026'); } else { buddySyncAlert(true); cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error')); }
+ }finally{ cloudSyncBusy=false;
+  if(retryIn){ const ra=allowEmpty,rn=attempt+1; setTimeout(function(){ syncToCloud(ra,rn); },retryIn); }
+  else if(cloudSyncWanted){ cloudSyncWanted=false; const ae=cloudSyncWantedEmpty; cloudSyncWantedEmpty=false; setTimeout(function(){ syncToCloud(ae); },60); }
+  else if(teamSyncWanted){ teamSyncWanted=false; setTimeout(function(){ teamSync(); },60); }
+ }
 }
 function saveGoodBackup(ownerEmail){try{if(!items||!items.length)return;const b={at:new Date().toISOString(),owner:String(ownerEmail||'').toLowerCase(),items:items,suppliers:suppliers,orderedItems:orderedItems,orderHistory:orderHistory,snapshots:snapshots,menuOrderLines:menuOrderLines};localStorage.setItem('inventoryBuddyBackupV1',JSON.stringify(b));}catch(e){}}
 function readGoodBackup(ownerEmail){try{const raw=localStorage.getItem('inventoryBuddyBackupV1');if(!raw)return null;const b=JSON.parse(raw);if(!b||!Array.isArray(b.items)||!b.items.length)return null;if(String(ownerEmail||'').toLowerCase()!==String(b.owner||''))return null;return b;}catch(e){return null;}}
@@ -3753,7 +3779,8 @@ async function loadTeamData(){
   }catch(err){console.error('Team load error',err);cloudReady=false;cloudStatus('Could not load the team inventory: '+(err?.message||'unknown error'));}
 }
 async function teamSync(){
-  if(!cloudReady||cloudSyncBusy)return;
+  if(!cloudReady)return;
+  if(cloudSyncBusy){ teamSyncWanted=true; return; }
   const ctx=teamCtx();if(!ctx)return;
   const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
   cloudSyncBusy=true;
@@ -3789,7 +3816,10 @@ async function teamSync(){
     try{ await syncMenuLinesTeam(owner); }catch(e){}
     buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'\u2601\uFE0F Team counts saved',true); buddyMergeNote='';
   }catch(err){console.error('Team sync error',err);cloudStatus('Team sync needs attention: '+(err?.message||'unknown error'));}
-  finally{cloudSyncBusy=false;}
+  finally{ cloudSyncBusy=false;
+   if(teamSyncWanted){ teamSyncWanted=false; setTimeout(function(){ teamSync(); },60); }
+   else if(cloudSyncWanted){ cloudSyncWanted=false; const ae=cloudSyncWantedEmpty; cloudSyncWantedEmpty=false; setTimeout(function(){ syncToCloud(ae); },60); }
+  }
 }
 const scheduleCloudSyncPlain=scheduleCloudSync;
 scheduleCloudSync=function(){if(teamMode()){if(!cloudReady)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>teamSync(),500);return;}scheduleCloudSyncPlain();};

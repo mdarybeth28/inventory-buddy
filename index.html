@@ -152,13 +152,15 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 </div>
     </div>
 <div style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px" id="teamPinCard">
-  <h3 style="margin:6px 0">👥 Team &amp; Owner PIN</h3>
+  <h3 style="margin:6px 0;cursor:pointer" onclick="toggleTeamPin()">👥 Team &amp; Owner PIN <span id="teamPinArrow" class="small">▸ tap to open</span></h3>
+  <div id="teamPinBody" class="hidden">
   <p class="small" style="margin:0 0 8px">Let your staff count with you — without handing out your password. Helpers join with your team code and just a first name. They see items and counts only: no prices, no settings, no deleting.</p>
   <div id="teamCodeArea" class="small">Loading your team code…</div>
   <div id="teamMembers" class="small" style="margin-top:8px"></div>
   <div style="margin-top:12px;border-top:1px solid #eee;padding-top:10px">
     <p class="small" style="margin:0 0 8px"><b>Owner PIN.</b> Set a PIN and this device asks for it before showing prices, changing settings, or deleting — handy on a shared school sign-in.</p>
     <div id="pinArea" class="small">Loading PIN status…</div>
+  </div>
   </div>
 </div>
     </div><div id="emailChangeForm" class="card hidden" style="margin-top:12px;padding:12px;box-shadow:none;border:1px solid #ddd"><h3 style="margin:0 0 8px">📧 Change Email</h3><label for="newAccountEmail">New email address</label><input id="newAccountEmail" type="email" autocomplete="email" placeholder="you@example.com"><button type="button" class="primary" onclick="changeAccountEmail()">Send Confirmation Link</button><div class="small" style="margin-top:6px">The change finishes when you tap the link sent to the new address.</div></div>
@@ -442,7 +444,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.62</div>
+<div class="card small no-print">Version 28.63</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -483,6 +485,12 @@ function itemPrice(i){ if(!i||i.price===null||i.price===undefined||i.price==='')
 function priceFromInput(){ const el=document.getElementById('price'); if(!el)return null; return itemPrice({price:el.value}); }
 function applyPriceVisibility(){ const pr=document.getElementById('priceRow'); if(pr)pr.style.display=pricesOn()?'':'none'; const b=document.getElementById('pricesToggleBtn'); if(b)b.textContent=(window.ibPricesBlocked&&window.ibPricesBlocked()&&showPrices)?'💲 Prices & Values: 🔒 locked by owner PIN':('💲 Prices & Values: '+(showPrices?'ON — tap to turn off':'OFF — tap to turn on')); }
 function setPricesOn(on){ showPrices=!!on; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} applyPriceVisibility(); render(); if(typeof scheduleCloudSync==='function')scheduleCloudSync(); }
+function toggleTeamPin(){
+ const b=document.getElementById('teamPinBody'),a=document.getElementById('teamPinArrow'); if(!b)return;
+ const open=b.classList.toggle('hidden')===false;
+ if(a)a.textContent=open?'▾ tap to close':'▸ tap to open';
+ try{ localStorage.setItem('ibTeamPinOpen',open?'1':'0'); }catch(e){}
+}
 function togglePrices(){ if(window.teamMode&&teamMode())return; if(!showPrices&&window.pinIsSet&&pinIsSet()&&!ownerUnlocked()){ askOwnerPin('Owner PIN — type it to turn prices on.').then(function(ok){ if(ok)setPricesOn(true); }); return; } setPricesOn(!showPrices); }
 function scanEntryPrice(i,v){ if(!scanSession||!scanSession.entries[i])return; const t=String(v||'').trim(); if(t===''){ scanSession.entries[i].price=null; return; } const n=Number(t); scanSession.entries[i].price=(isFinite(n)&&n>=0)?Math.round(n*100)/100:null; }
 function persist(){localStorage.setItem('inventoryBuddyV2',JSON.stringify(items));render();if(typeof scheduleCloudSync==='function')scheduleCloudSync();}
@@ -3809,6 +3817,8 @@ loadCloudData=async function(){
 function teamCodeGen(){const chars='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';const a=new Uint32Array(6);if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);else for(let i=0;i<6;i++)a[i]=Math.floor(Math.random()*4294967296);for(let i=0;i<6;i++)s+=chars[a[i]%chars.length];return s;}
 async function renderTeamCard(){
   const area=document.getElementById('teamCodeArea');if(!area||teamMode())return;
+  // V28.63: put the Team & PIN fold back the way this phone left it.
+  try{ if(localStorage.getItem('ibTeamPinOpen')==='1'){ const b=document.getElementById('teamPinBody'),a=document.getElementById('teamPinArrow'); if(b)b.classList.remove('hidden'); if(a)a.textContent='\u25BE tap to close'; } }catch(e){}
   const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;
   try{
     const {data:codeRow}=await inventoryBuddySupabase.from('team_codes').select('code').eq('owner_id',user.id).maybeSingle();

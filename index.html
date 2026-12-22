@@ -442,7 +442,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.60</div>
+<div class="card small no-print">Version 28.61</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -2056,7 +2056,25 @@ function backup(){
 }
 function restore(e){
  const f=e.target.files[0];if(!f)return;const r=new FileReader();
- r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d))throw 0;items=d;if(typeof buddyForceNextSave==='function')buddyForceNextSave();persist();alert('Inventory restored!')}catch{alert('That backup could not be restored.')}};
+ r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d))throw 0;
+  // V28.61: a backup's item numbers belong to the account the backup
+  // came from. Saving them under those same numbers runs into that
+  // account's rows in the cloud, the save fails, and the list lives
+  // only on this screen (Dec 21: BJ's 159 sat on a computer all day
+  // and never reached the cloud). So a restore gives every item a
+  // fresh number of its own, lets go of supplier links that belong
+  // to the other account, and drops order marks and month counts
+  // that point at items not in this list.
+  const stamp=Date.now().toString(36);
+  items=d.filter(function(x){return x&&typeof x==='object';}).map(function(x,ix){ const c=JSON.parse(JSON.stringify(x)); c.id='r'+stamp+'-'+ix; c.supplierId=''; return c; });
+  const keep=new Set(items.map(function(x){return String(x.id);}));
+  orderedItems=(orderedItems||[]).filter(function(id){return keep.has(String(id));});
+  orderHistory=(orderHistory||[]).filter(function(o){return o&&keep.has(String(o.itemId));});
+  snapshots=(snapshots||[]).map(function(sn){return {month:sn.month,savedAt:sn.savedAt,items:(sn.items||[]).filter(function(x){return x&&keep.has(String(x.id));})};}).filter(function(sn){return sn.items.length;});
+  if(typeof buddyForceNextSave==='function')buddyForceNextSave();
+  persist();
+  alert('Inventory restored! It is saving to the cloud now \u2014 watch for \u201CSynced to the cloud\u201D at the top before you close Buddy.');
+ }catch{alert('That backup could not be restored.')}};
  r.readAsText(f);
 }
 function sortedItemsForSheet(){
@@ -3193,6 +3211,12 @@ function ensureCloudIds(){
 // no stale copy ever writes over the other phone's work, and the
 // counts stay right here on this phone's screen.
 let buddyBaseItems=null;
+// V28.61: the base (the cloud as this phone last saw it) is kept on
+// the phone between opens, so a fresh open can still tell "added
+// here, never reached the cloud" apart from "deleted up there" --
+// without it, a load had to take the cloud copy whole and anything
+// unsaved on this phone left the screen.
+try{ const bb=JSON.parse(localStorage.getItem('inventoryBuddyBaseV1')||'null'); if(bb&&Array.isArray(bb.items))buddyBaseItems=bb.items; }catch(e){}
 let buddyMergeNote='';
 let buddyPendingDeletes=[];
 let buddyForceReplace=false;
@@ -3201,7 +3225,7 @@ function buddyItemSig(i){
  return JSON.stringify([String(i.name||''),String(i.cat||i.Category||''),String(i.location||''),String(i.unit||''),Number(i.packSize)||0,Number(i.qty)||0,Number(i.min)||0,Number(i.orderQty)||0,String(i.barcode||''),String(i.upc||''),(i.price===null||i.price===undefined||i.price==='')?null:Number(i.price),!!i.chemical,String(i.supplierId||'')]);
 }
 function buddyCloneItems(list){ try{ return JSON.parse(JSON.stringify(list||[])); }catch(e){ return []; } }
-function buddySetBase(list){ buddyBaseItems=(list===null)?null:buddyCloneItems(list); }
+function buddySetBase(list){ buddyBaseItems=(list===null)?null:buddyCloneItems(list); try{ if(buddyBaseItems)localStorage.setItem('inventoryBuddyBaseV1',JSON.stringify({items:buddyBaseItems})); else localStorage.removeItem('inventoryBuddyBaseV1'); }catch(e){} }
 function buddyDeletedIds(){ try{ return new Set(JSON.parse(localStorage.getItem('inventoryBuddyDeletedIds')||'[]').map(String)); }catch(e){ return new Set(); } }
 function buddyNoteDeleted(id){ try{ const st=buddyDeletedIds(); st.add(String(id)); localStorage.setItem('inventoryBuddyDeletedIds',JSON.stringify(Array.from(st))); }catch(e){} }
 function buddyForgetDeleted(ids){ try{ const st=buddyDeletedIds(); (ids||[]).forEach(function(id){ st.delete(String(id)); }); localStorage.setItem('inventoryBuddyDeletedIds',JSON.stringify(Array.from(st))); }catch(e){} }
@@ -3365,8 +3389,9 @@ async function syncMenuLinesTeam(ownerId){
  try{ localStorage.setItem('inventoryBuddyMenuOrderLines',JSON.stringify(menuOrderLines)); }catch(e){}
 }
 // [menu-lines-sync-end]
+let buddySyncFullReplace=false;
 async function buddyMergeBeforeSave(ownerId){
- if(buddyForceReplace){ buddyForceReplace=false; buddyPendingDeletes=[]; buddyMergeNote=''; return true; }
+ if(buddyForceReplace){ buddyForceReplace=false; buddyPendingDeletes=[]; buddyMergeNote=''; buddySyncFullReplace=true; return true; }
  let rows=null;
  try{
   const r=await inventoryBuddySupabase.from('inventory_items').select('*').eq('user_id',ownerId);
@@ -3382,6 +3407,17 @@ async function buddyMergeBeforeSave(ownerId){
  if(changed){ try{ localStorage.setItem('inventoryBuddyV2',JSON.stringify(items)); }catch(e){} if(typeof render==='function')render(); }
  return true;
 }
+// V28.61 (Mary, Dec 21): a failed save used to be one small line of
+// text. Now it is a red banner that stays until a save really lands,
+// and Buddy keeps trying on its own every 30 seconds. Tap the
+// banner to try right now.
+let buddySyncAlertTimer=null;
+function buddySyncAlert(show){
+ let b=document.getElementById('buddySyncAlert');
+ if(show&&!b){ b=document.createElement('div'); b.id='buddySyncAlert'; b.style.cssText='position:sticky;top:0;z-index:999;background:#b02a37;color:#fff;padding:12px 14px;font-weight:700;border-radius:0 0 12px 12px;cursor:pointer'; b.textContent='\u26A0\uFE0F NOT saved to the cloud yet \u2014 your counts are only on this phone. Buddy will keep trying. Tap here to try now.'; b.onclick=function(){ try{ syncToCloud(); }catch(e){} }; if(document.body)document.body.prepend(b); }
+ if(!show&&b)b.remove();
+ if(show&&!buddySyncAlertTimer){ buddySyncAlertTimer=setInterval(function(){ if(!document.getElementById('buddySyncAlert')){ clearInterval(buddySyncAlertTimer); buddySyncAlertTimer=null; return; } try{ syncToCloud(); }catch(e){} },30000); }
+}
 function scheduleCloudSync(){if(!cloudReady)return;clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>syncToCloud(),500);}
 async function syncToCloud(allowEmpty){
  if(!cloudReady||cloudSyncBusy)return;const {data:{user}}=await inventoryBuddySupabase.auth.getUser();if(!user)return;cloudSyncBusy=true;
@@ -3390,7 +3426,7 @@ async function syncToCloud(allowEmpty){
   // V28.55: pull the cloud list and merge BEFORE anything is
   // replaced. If the cloud cannot be read, save NOTHING -- a stale
   // copy must never write over the other phone's counts.
-  if(!await buddyMergeBeforeSave(user.id)){ cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); return; }
+  if(!await buddyMergeBeforeSave(user.id)){ buddySyncAlert(true); cloudStatus('\u26A0\uFE0F Could not check the cloud just now, so nothing was saved over the other phone. Your counts are still on this screen \u2014 try again when the signal is back.'); return; }
   // V26 GUARD: an automatic sync may never take the cloud from non-empty
   // to empty. A silent empty cloud read (or a lost session) once wiped a
   // list this way. Only the human pressing Sync Now may empty the cloud,
@@ -3399,18 +3435,24 @@ async function syncToCloud(allowEmpty){
    const {count}=await inventoryBuddySupabase.from('inventory_items').select('id',{count:'exact',head:true}).eq('user_id',user.id);
    if(count&&count>0){cloudStatus('⚠️ Sync paused: this screen shows 0 items but your cloud still has '+count+'. Nothing was erased. Close Buddy, open it fresh, and sign in again.');return;}
   }
-  for(const table of ['order_history','ordered_items','monthly_inventory','inventory_items','suppliers']){const {error}=await inventoryBuddySupabase.from(table).delete().eq('user_id',user.id);if(error)throw error;}
-  if(suppliers.length){const {error}=await inventoryBuddySupabase.from('suppliers').insert(suppliers.map(s=>({id:String(s.id),user_id:user.id,name:String(s.name||''),contact:String(s.contact||'')})));if(error)throw error;}
+  // V28.61: the old way deleted every row first and inserted after --
+  // when the insert failed (Dec 21: a restored list whose item numbers
+  // already belonged to another account), the cloud was left gutted.
+  // Now the items are UPSERTED first, the small tables follow, and
+  // rows that truly go away are deleted LAST. A failed save can leave
+  // a few extra rows up there, never a missing list.
   if(items.length){
    const legacyItemRow=function(i){ return {id:String(i.id),user_id:user.id,name:String(i.name||''),category:String(i.cat||i.Category||'Other'),location:String(i.location||''),package_type:String(i.unit||'cases'),items_per_package:Number(i.packSize)||1,quantity:Number(i.qty)||0,minimum_stock:Number(i.min)||0,normal_order_quantity:Number(i.orderQty)||0,barcode:i.barcode?String(i.barcode):null,supplier_id:i.supplierId?String(i.supplierId):null}; };
    // V28.23: price and the stripes barcode ride along once their columns
-   // exist in the database. If they are not there yet, that insert fails
+   // exist in the database. If they are not there yet, that write fails
    // and we retry with exactly the old columns — a sync must never break
    // over a column that is still on its way.
    const fullItemRows=items.map(function(i){ const r=legacyItemRow(i); r.upc=i.upc?String(i.upc):null; r.price=(typeof itemPrice==='function')?itemPrice(i):null; r.chemical=!!i.chemical; return r; });
-   const insFull=await inventoryBuddySupabase.from('inventory_items').insert(fullItemRows);
-   if(insFull.error){ const insLegacy=await inventoryBuddySupabase.from('inventory_items').insert(items.map(legacyItemRow)); if(insLegacy.error)throw insLegacy.error; }
+   const upFull=await inventoryBuddySupabase.from('inventory_items').upsert(fullItemRows);
+   if(upFull.error){ const upLegacy=await inventoryBuddySupabase.from('inventory_items').upsert(items.map(legacyItemRow)); if(upLegacy.error)throw upLegacy.error; }
   }
+  for(const table of ['order_history','ordered_items','monthly_inventory','suppliers']){const {error}=await inventoryBuddySupabase.from(table).delete().eq('user_id',user.id);if(error)throw error;}
+  if(suppliers.length){const {error}=await inventoryBuddySupabase.from('suppliers').insert(suppliers.map(s=>({id:String(s.id),user_id:user.id,name:String(s.name||''),contact:String(s.contact||'')})));if(error)throw error;}
   if(orderHistory.length){const {error}=await inventoryBuddySupabase.from('order_history').insert(orderHistory.map(o=>({user_id:user.id,inventory_item_id:o.itemId?String(o.itemId):null,item_name:String(o.name||''),quantity:Number(o.quantity)||0,supplier_id:null,ordered_at:o.orderedAt||new Date().toISOString()})));if(error)throw error;}
   if(orderedItems.length){const {error}=await inventoryBuddySupabase.from('ordered_items').insert(orderedItems.map(id=>({user_id:user.id,inventory_item_id:String(id)})));if(error)throw error;}
   if(business){
@@ -3418,10 +3460,26 @@ async function syncToCloud(allowEmpty){
    const upFull=await inventoryBuddySupabase.from('user_settings').upsert(stFull);
    if(upFull.error){ const stLegacy={user_id:user.id,business_name:stFull.business_name,business_type:stFull.business_type,updated_at:stFull.updated_at}; const upLegacy=await inventoryBuddySupabase.from('user_settings').upsert(stLegacy); if(upLegacy.error)throw upLegacy.error; }
   }
+  // Stale item rows go last of all: the merge's own delete list, or --
+  // on a full replace (a restore) or when this phone holds a base --
+  // any cloud row this list no longer has. With no base and no
+  // replace, only the merge's deletes run, so a first-ever save can
+  // never prune a row it has not seen.
+  {
+   let staleIds=(buddyPendingDeletes||[]).map(String);
+   if(buddySyncFullReplace||buddyBaseItems){
+    const cur=await inventoryBuddySupabase.from('inventory_items').select('id').eq('user_id',user.id);
+    if(cur.error)throw cur.error;
+    const have=new Set(items.map(function(i){return String(i.id);}));
+    (cur.data||[]).forEach(function(r){ const id=String(r.id); if(!have.has(id)&&staleIds.indexOf(id)<0)staleIds.push(id); });
+   }
+   buddySyncFullReplace=false; buddyPendingDeletes=[];
+   if(staleIds.length){ const {error}=await inventoryBuddySupabase.from('inventory_items').delete().eq('user_id',user.id).in('id',staleIds); if(error)throw error; }
+  }
   if(snapshots.length){const rows=[];snapshots.forEach(s=>{(s.items||[]).forEach(x=>{const found=items.find(i=>String(i.id)===String(x.id));if(found)rows.push({user_id:user.id,inventory_item_id:String(found.id),inventory_month:s.month+'-01',quantity:Number(x.qty)||0});});});if(rows.length){const {error}=await inventoryBuddySupabase.from('monthly_inventory').insert(rows);if(error)throw error;}}
   try{ await syncMenuLinesOwner(user.id); }catch(e){}
-  buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); cloudStatus(buddyMergeNote||'☁️ Synced to the cloud',true); buddyMergeNote='';
- }catch(err){console.error('Cloud sync error',err);cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error'));}finally{cloudSyncBusy=false;}
+  buddySetBase(items); buddyForgetDeleted(Array.from(buddyDeletedIds())); buddySyncAlert(false); cloudStatus(buddyMergeNote||'☁️ Synced to the cloud',true); buddyMergeNote='';
+ }catch(err){console.error('Cloud sync error',err);buddySyncAlert(true);cloudStatus('Cloud sync needs attention: '+(err?.message||'unknown error'));}finally{cloudSyncBusy=false;}
 }
 function saveGoodBackup(ownerEmail){try{if(!items||!items.length)return;const b={at:new Date().toISOString(),owner:String(ownerEmail||'').toLowerCase(),items:items,suppliers:suppliers,orderedItems:orderedItems,orderHistory:orderHistory,snapshots:snapshots,menuOrderLines:menuOrderLines};localStorage.setItem('inventoryBuddyBackupV1',JSON.stringify(b));}catch(e){}}
 function readGoodBackup(ownerEmail){try{const raw=localStorage.getItem('inventoryBuddyBackupV1');if(!raw)return null;const b=JSON.parse(raw);if(!b||!Array.isArray(b.items)||!b.items.length)return null;if(String(ownerEmail||'').toLowerCase()!==String(b.owner||''))return null;return b;}catch(e){return null;}}
@@ -3456,7 +3514,17 @@ async function loadCloudData(){
     cloudReady=true;document.body.classList.add("authenticated");render();renderMonthly();renderBusiness();populateSupplierSelect();populateLocationSelect();cloudStatus('☁️ Connected — the cloud copy looked empty, so I kept your last good list ('+bk.items.length+' items, saved '+String(bk.at).slice(0,10)+'). It will re-save to the cloud as you work.',true);buddySetBase([]);scheduleCloudSync();return;}
   }
   suppliers=cloudSuppliers.map(s=>({id:s.id,name:s.name,contact:s.contact||''}));
-  const localUpc={}; const localPrice={}; const localChem={}; (items||[]).forEach(function(x){ if(x&&x.upc)localUpc[String(x.id)]=x.upc; if(x&&x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x&&x.chemical)localChem[String(x.id)]=true; }); items=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}));
+  const localUpc={}; const localPrice={}; const localChem={}; (items||[]).forEach(function(x){ if(x&&x.upc)localUpc[String(x.id)]=x.upc; if(x&&x.price!==null&&x.price!==undefined&&x.price!=='')localPrice[String(x.id)]=x.price; if(x&&x.chemical)localChem[String(x.id)]=true; }); const mappedCloudItems=cloudItems.map(i=>({id:i.id,name:i.name,cat:i.category||i.Category||'Other',Category:i.category||i.Category||'Other',location:i.location||'',unit:i.package_type||'cases',packSize:Number(i.items_per_package)||0,qty:Number(i.quantity)||0,min:Number(i.minimum_stock)||0,orderQty:Number(i.normal_order_quantity)||0,barcode:i.barcode||'',upc:(i.upc||localUpc[String(i.id)]||''),price:(i.price!==null&&i.price!==undefined&&i.price!==''&&isFinite(Number(i.price)))?Number(i.price):(localPrice[String(i.id)]!==undefined?localPrice[String(i.id)]:null),supplierId:i.supplier_id||'',chemical:(i.chemical===null||i.chemical===undefined)?!!localChem[String(i.id)]:!!i.chemical}));
+  // V28.61: when this phone is this account's own phone, a load MERGES
+  // instead of replacing -- work saved on this phone that never
+  // reached the cloud stays, counts changed up there come down, and
+  // only a tapped delete deletes. A different account signing in on a
+  // used phone still gets a clean replace, like always.
+  if(devOwner&&devOwner===me&&buddyBaseItems){
+   const m=buddyMergeItems(buddyBaseItems,items||[],mappedCloudItems,buddyDeletedIds());
+   items=m.items;
+   if(m.dropped&&m.dropped.length)buddyMergeNote=buddyDroppedNote(m.dropped);
+  } else items=mappedCloudItems;
   orderedItems=(or.data||[]).map(x=>String(x.inventory_item_id));orderHistory=(hr.data||[]).map(x=>({id:x.id,itemId:x.inventory_item_id,name:x.item_name,quantity:Number(x.quantity)||0,orderedAt:x.ordered_at}));
   business=ur.data?{name:ur.data.business_name||'',type:ur.data.business_type||''}:null;
   if(ur.data&&typeof ur.data.show_prices==='boolean'){ showPrices=ur.data.show_prices; try{ localStorage.setItem('inventoryBuddyShowPrices',showPrices?'1':'0'); }catch(e){} }

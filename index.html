@@ -7581,6 +7581,7 @@ function guideParseCSV(text){
       +'<div style="border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:12px;text-align:left">'
       +'<b>Add a school</b>'
       +'<label>School / district name</label><input id="ibAddLabel" type="text" placeholder="Example: Trenton — Peabody High kitchen">'
+      +'<label>Contact name — the person you talk to there</label><input id="ibAddContact" type="text" placeholder="Example: Robbie Carlton">'
       +'<label>Login email — the email that kitchen signs in with</label><input id="ibAddEmail" type="email" placeholder="you@example.com">'
       +'<label>Paid through</label><input id="ibAddDate" type="date">'
       +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="ibAddNever"> Always open — never lock this one</label>'
@@ -7691,10 +7692,11 @@ function guideParseCSV(text){
     var st=schoolStatus(row);
     var wrap=document.createElement('div');
     wrap.style.cssText='border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:10px;text-align:left';
-    wrap.innerHTML='<b>'+esc(row.label||row.account_email)+'</b> '
+    wrap.innerHTML='<b>'+esc(row.label||row.account_email)+'</b>'+(row.contact_name?' — '+esc(row.contact_name):'')+' '
       +'<span style="color:'+st.color+';font-weight:700">'+esc(st.pill)+'</span>'
       +'<div class="small">'+esc(row.account_email)+'</div>'
       +'<label>School / district name</label><input type="text" class="ibRowLabel" value="'+esc(row.label||'')+'">'
+      +'<label>Contact name</label><input type="text" class="ibRowContact" value="'+esc(row.contact_name||'')+'">'
       +'<label>Paid through</label><input type="date" class="ibRowDate" value="'+esc(row.paid_through||'')+'">'
       +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" class="ibRowNever" '+(row.never_lock?'checked':'')+'> Always open — never lock this one</label>'
       +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
@@ -7706,13 +7708,14 @@ function guideParseCSV(text){
       var date=wrap.querySelector('.ibRowDate').value||null;
       var never=wrap.querySelector('.ibRowNever').checked;
       var label=wrap.querySelector('.ibRowLabel').value.trim();
+      var contact=wrap.querySelector('.ibRowContact').value.trim();
       statusEl.textContent='Saving…';
       try{
-        var u=await sb.from('school_access').update({label:label||null,paid_through:date,never_lock:never,updated_at:new Date().toISOString()}).eq('id',row.id);
+        var u=await sb.from('school_access').update({label:label||null,contact_name:contact||null,paid_through:date,never_lock:never,updated_at:new Date().toISOString()}).eq('id',row.id);
         if(u.error)throw u.error;
         statusEl.textContent='✅ Saved.';
         loadSchools();
-      }catch(e){ statusEl.textContent='That did not save — check your connection and try again.'; }
+      }catch(e){ statusEl.textContent='That did not save — if the little contact-name setup paste hasn\u2019t run yet, that\u2019s all it is. Otherwise check your connection and try again.'; }
     };
     wrap.querySelector('.ibRowRemove').onclick=async function(){
       if(!window.confirm('Take '+(row.label||row.account_email)+' off the list? With no date on the list, that account stays open.'))return;
@@ -7727,6 +7730,7 @@ function guideParseCSV(text){
   }
   async function addSchool(){
     var label=(document.getElementById('ibAddLabel').value||'').trim();
+    var contact=(document.getElementById('ibAddContact').value||'').trim();
     var email=(document.getElementById('ibAddEmail').value||'').trim().toLowerCase();
     var date=document.getElementById('ibAddDate').value||null;
     var never=document.getElementById('ibAddNever').checked;
@@ -7735,16 +7739,17 @@ function guideParseCSV(text){
     if((await hashEmail(email))===OWNER_HASH){ st.textContent='That\u2019s your own account — yours never locks, so it doesn\u2019t need a date. 💚'; return; }
     st.textContent='Adding…';
     try{
-      var r=await sb.from('school_access').insert({account_email:email,label:label||null,paid_through:date,never_lock:never});
+      var r=await sb.from('school_access').insert({account_email:email,label:label||null,contact_name:contact||null,paid_through:date,never_lock:never});
       if(r.error)throw r.error;
       st.textContent='✅ Added.';
       document.getElementById('ibAddLabel').value='';
+      document.getElementById('ibAddContact').value='';
       document.getElementById('ibAddEmail').value='';
       document.getElementById('ibAddDate').value='';
       document.getElementById('ibAddNever').checked=false;
       loadSchools();
     }catch(e){
-      st.textContent='That did not add — if this school is already on the list, edit its row above instead.';
+      st.textContent='That did not add — if the little contact-name setup paste hasn\u2019t run yet, that\u2019s all it is; run it and try again. If this school is already on the list, edit its row above instead.';
     }
   }
 

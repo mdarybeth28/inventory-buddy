@@ -103,9 +103,18 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
       </div>
     </div>
     <div id="districtDoor" style="margin-top:14px;border-top:1px solid #c2f4d6;padding-top:10px">
-      <p class="small" style="margin:0 0 8px;text-align:left">New here? Pilot sign-ups closed December 1 — Buddy is now going into schools by district. Want a look first? Peek inside — and if you'd like it for your school, email me and we'll talk:</p>
+      <p class="small" style="margin:0 0 8px;text-align:left">New here? Pilot sign-ups closed December 1 — Buddy is now going into schools by district. Want a look first? Peek inside — and if you'd like it for your school, tap the button below, fill in the little form, and it comes straight to me:</p>
       <button type="button" class="secondary" style="width:100%;background:#177245;color:#fff" onclick="peekSignIn()">👀 Peek inside a sample school — no signup</button>
-      <a href="mailto:myinventorybuddy@outlook.com" style="text-decoration:none"><button type="button" class="secondary" style="width:100%;margin-top:8px">✉️ myinventorybuddy@outlook.com</button></a>
+      <button type="button" class="secondary" style="width:100%;margin-top:8px" onclick="openRequestForm()">📩 Request info / an account — one click</button>
+      <div id="requestForm" class="hidden" style="margin-top:10px;text-align:left">
+        <p class="small" style="margin:0 0 8px">Fill this in and it comes straight to me — I'll make your account and email your login.</p>
+        <label>Your name</label><input id="reqName" type="text" autocomplete="name" placeholder="Your name">
+        <label>Your email</label><input id="reqEmail" type="email" autocomplete="email" placeholder="you@example.com">
+        <label>School / district</label><input id="reqSchool" type="text" autocomplete="organization" placeholder="School or district name">
+        <label>State</label><input id="reqState" type="text" autocomplete="address-level1" placeholder="State">
+        <button type="button" class="primary" onclick="sendAccountRequest()">📩 Send my request</button>
+        <div id="requestStatus" class="small" style="margin-top:8px"></div>
+      </div>
       <p class="small" style="margin:10px 0 0;text-align:left">🔒 No ads, and I don't track people like other apps do. I don't sell your info, ever. I don't listen to conversations, and Buddy doesn't need message or contacts permission — none of that mess. The camera is only for barcode scans and photos you choose to take. On a real account, a label or paper photo you choose for the reader is sent to Buddy's reading service through Supabase so it can read it; a help photo only goes to me if you tap “Send this photo to Mary.” The school sign-in is an email and password. Team helpers join with a team code and their first name, and your team only sees its own kitchen. Your inventory is what your school puts in it, and I don't look at it. Buddy doesn't ask for card or bank info.</p>
     </div>
   </div>
@@ -3923,6 +3932,7 @@ async function removeOwnerPin(){
 // can only add a request, never read any back). Mary makes the account herself,
 // like always — nothing is created automatically.
 function toggleRequestForm(){const f=document.getElementById('requestForm');if(f)f.classList.toggle('hidden');}
+function openRequestForm(){const f=document.getElementById('requestForm');if(f){f.classList.remove('hidden');f.scrollIntoView({behavior:'smooth',block:'center'});}}
 async function sendAccountRequest(){
  const name=(document.getElementById('reqName')?.value||'').trim();
  const email=(document.getElementById('reqEmail')?.value||'').trim();

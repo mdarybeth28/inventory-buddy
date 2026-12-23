@@ -7558,6 +7558,18 @@ function guideParseCSV(text){
     if(a)a.textContent=open?'▾ tap to close':'▸ tap to open';
     try{ localStorage.setItem('ibOfficeOpen',open?'1':'0'); }catch(e){}
   }
+  function toggleInfoFold(){
+    var b=document.getElementById('ibOfficeInfo'),a=document.getElementById('ibInfoArrow'); if(!b)return;
+    var open=b.classList.toggle('hidden')===false;
+    if(a)a.textContent=open?'▾ tap to close':'▸ tap to open';
+    try{ localStorage.setItem('ibInfoOpen',open?'1':'0'); }catch(e){}
+  }
+  function togglePoFold(){
+    var b=document.getElementById('ibOfficePo'),a=document.getElementById('ibPoArrow'); if(!b)return;
+    var open=b.classList.toggle('hidden')===false;
+    if(a)a.textContent=open?'▾ tap to close':'▸ tap to open';
+    try{ localStorage.setItem('ibPoOpen',open?'1':'0'); }catch(e){}
+  }
   function buildOffice(user){
     officeUser=user;
     if(officeCard){ loadOffice(); return; }
@@ -7571,10 +7583,10 @@ function guideParseCSV(text){
       +'<p class="small" style="margin-top:8px">Only your account sees this, Mary. The door counts, the requests, and every school\u2019s paid-through date — all in one place.</p>'
       +'<h3>👀 Who\u2019s looking — the door counts</h3>'
       +'<div id="ibOfficeCounts" class="small">Loading the counts…</div>'
-      +'<h3 style="margin-top:16px">📩 Info requests</h3>'
-      +'<div id="ibOfficeInfo" class="small">Loading…</div>'
-      +'<h3 style="margin-top:16px">✅ PO requests</h3>'
-      +'<div id="ibOfficePo" class="small">Loading…</div>'
+      +'<h3 id="ibInfoHead" style="margin-top:16px;cursor:pointer">📩 Info requests <span id="ibInfoArrow" class="small">▸ tap to open</span></h3>'
+      +'<div id="ibOfficeInfo" class="small hidden">Loading…</div>'
+      +'<h3 id="ibPoHead" style="margin-top:16px;cursor:pointer">✅ PO requests <span id="ibPoArrow" class="small">▸ tap to open</span></h3>'
+      +'<div id="ibOfficePo" class="small hidden">Loading…</div>'
       +'<h3 style="margin-top:16px">🏫 Schools &amp; paid-through dates</h3>'
       +'<p class="small" style="margin-top:0">The lock only ever acts on a date you set here. <b>No date = stays open.</b> A school gets a kind warning inside Buddy for the last 14 days, then the message-Mary screen on the day after its date. Paying (or moving the date) turns the same account right back on — nothing is ever deleted.</p>'
       +'<div id="ibOfficeSchools" class="small">Loading…</div>'
@@ -7593,7 +7605,11 @@ function guideParseCSV(text){
     anchor.parentNode.insertBefore(sec,anchor.nextSibling);
     officeCard=sec;
     document.getElementById('ibOfficeHead').onclick=toggleOfficeFold;
+    document.getElementById('ibInfoHead').onclick=toggleInfoFold;
+    document.getElementById('ibPoHead').onclick=togglePoFold;
     try{ if(localStorage.getItem('ibOfficeOpen')==='1'){ var ob=document.getElementById('ibOfficeBody'),oa=document.getElementById('ibOfficeArrow'); if(ob)ob.classList.remove('hidden'); if(oa)oa.textContent='▾ tap to close'; } }catch(e){}
+    try{ if(localStorage.getItem('ibInfoOpen')==='1'){ var ib=document.getElementById('ibOfficeInfo'),ia=document.getElementById('ibInfoArrow'); if(ib)ib.classList.remove('hidden'); if(ia)ia.textContent='▾ tap to close'; } }catch(e){}
+    try{ if(localStorage.getItem('ibPoOpen')==='1'){ var pb=document.getElementById('ibOfficePo'),pa=document.getElementById('ibPoArrow'); if(pb)pb.classList.remove('hidden'); if(pa)pa.textContent='▾ tap to close'; } }catch(e){}
     document.getElementById('ibOfficeRefresh').onclick=function(){ loadOffice(); };
     document.getElementById('ibAddBtn').onclick=addSchool;
     loadOffice();

@@ -7711,6 +7711,8 @@ function guideParseCSV(text){
     wrap.innerHTML='<b>'+esc(row.label||row.account_email)+'</b>'+(row.contact_name?' — '+esc(row.contact_name):'')+' '
       +'<span style="color:'+st.color+';font-weight:700">'+esc(st.pill)+'</span>'
       +'<div class="small">'+esc(row.account_email)+'</div>'
+      +'<div class="row" style="margin-top:8px"><button type="button" class="secondary ibRowEdit">✏️ Edit</button></div>'
+      +'<div class="ibRowForm hidden">'
       +'<label>School / district name</label><input type="text" class="ibRowLabel" value="'+esc(row.label||'')+'">'
       +'<label>Contact name</label><input type="text" class="ibRowContact" value="'+esc(row.contact_name||'')+'">'
       +'<label>Paid through</label><input type="date" class="ibRowDate" value="'+esc(row.paid_through||'')+'">'
@@ -7718,8 +7720,14 @@ function guideParseCSV(text){
       +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
       +'<button type="button" class="primary ibRowSave">💾 Save</button>'
       +'<button type="button" class="secondary ibRowRemove">Remove from list</button>'
-      +'</div><div class="small ibRowStatus" style="margin-top:6px"></div>';
+      +'</div><div class="small ibRowStatus" style="margin-top:6px"></div></div>';
     var statusEl=wrap.querySelector('.ibRowStatus');
+    var formEl=wrap.querySelector('.ibRowForm');
+    var editBtn=wrap.querySelector('.ibRowEdit');
+    editBtn.onclick=function(){
+      var open=formEl.classList.toggle('hidden')===false;
+      editBtn.textContent=open?'Close':'✏️ Edit';
+    };
     wrap.querySelector('.ibRowSave').onclick=async function(){
       var date=wrap.querySelector('.ibRowDate').value||null;
       var never=wrap.querySelector('.ibRowNever').checked;

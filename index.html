@@ -7552,6 +7552,12 @@ function guideParseCSV(text){
 
   /* ----- Back office (owner only) ----- */
   var officeCard=null,officeUser=null,officeBusy=false;
+  function toggleOfficeFold(){
+    var b=document.getElementById('ibOfficeBody'),a=document.getElementById('ibOfficeArrow'); if(!b)return;
+    var open=b.classList.toggle('hidden')===false;
+    if(a)a.textContent=open?'▾ tap to close':'▸ tap to open';
+    try{ localStorage.setItem('ibOfficeOpen',open?'1':'0'); }catch(e){}
+  }
   function buildOffice(user){
     officeUser=user;
     if(officeCard){ loadOffice(); return; }
@@ -7560,8 +7566,9 @@ function guideParseCSV(text){
     var sec=document.createElement('section');
     sec.className='card no-print';
     sec.id='ibOfficeCard';
-    sec.innerHTML='<h2 style="margin-top:0">🏢 Back Office</h2>'
-      +'<p class="small" style="margin-top:0">Only your account sees this, Mary. The door counts, the requests, and every school\u2019s paid-through date — all in one place.</p>'
+    sec.innerHTML='<h2 id="ibOfficeHead" style="margin:0;cursor:pointer">🏢 Back Office <span id="ibOfficeArrow" class="small">▸ tap to open</span></h2>'
+      +'<div id="ibOfficeBody" class="hidden">'
+      +'<p class="small" style="margin-top:8px">Only your account sees this, Mary. The door counts, the requests, and every school\u2019s paid-through date — all in one place.</p>'
       +'<h3>👀 Who\u2019s looking — the door counts</h3>'
       +'<div id="ibOfficeCounts" class="small">Loading the counts…</div>'
       +'<h3 style="margin-top:16px">📩 Info requests</h3>'
@@ -7581,9 +7588,11 @@ function guideParseCSV(text){
       +'<div id="ibAddStatus" class="small" style="margin-top:6px"></div>'
       +'</div>'
       +'<div class="row" style="margin-top:12px"><button type="button" class="secondary" id="ibOfficeRefresh">🔄 Refresh</button></div>'
-      +'<div id="ibOfficeStatus" class="small" style="margin-top:6px"></div>';
+      +'<div id="ibOfficeStatus" class="small" style="margin-top:6px"></div></div>';
     anchor.parentNode.insertBefore(sec,anchor.nextSibling);
     officeCard=sec;
+    document.getElementById('ibOfficeHead').onclick=toggleOfficeFold;
+    try{ if(localStorage.getItem('ibOfficeOpen')==='1'){ var ob=document.getElementById('ibOfficeBody'),oa=document.getElementById('ibOfficeArrow'); if(ob)ob.classList.remove('hidden'); if(oa)oa.textContent='▾ tap to close'; } }catch(e){}
     document.getElementById('ibOfficeRefresh').onclick=function(){ loadOffice(); };
     document.getElementById('ibAddBtn').onclick=addSchool;
     loadOffice();

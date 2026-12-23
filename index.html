@@ -115,6 +115,33 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
         <button type="button" class="primary" onclick="sendAccountRequest()">📩 Send my request</button>
         <div id="requestStatus" class="small" style="margin-top:8px"></div>
       </div>
+      <button type="button" class="secondary" style="width:100%;margin-top:8px" onclick="openPoForm()">✅ We're ready — request a PO</button>
+      <div id="poForm" class="hidden" style="margin-top:10px;text-align:left">
+        <p class="small" style="margin:0 0 8px">Already said yes and ready to go? Fill this in — it comes straight to me, and I'll make your paper (agreement + invoice) and email it over. The ones with a * are the ones I need; the rest can wait.</p>
+        <label>District / school name *</label><input id="poDistrict" type="text" autocomplete="organization" placeholder="District or school name">
+        <label>Your name *</label><input id="poName" type="text" autocomplete="name" placeholder="Your name">
+        <label>Your email *</label><input id="poEmail" type="email" autocomplete="email" placeholder="you@example.com">
+        <label>How many kitchens? *</label>
+        <div id="poKitchens">
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="1" style="width:auto;margin:0 8px 0 0">1 kitchen</label>
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="2–5" style="width:auto;margin:0 8px 0 0">2–5 kitchens</label>
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="6–10" style="width:auto;margin:0 8px 0 0">6–10 kitchens</label>
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="11–15" style="width:auto;margin:0 8px 0 0">11–15 kitchens</label>
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="16–20" style="width:auto;margin:0 8px 0 0">16–20 kitchens</label>
+          <label style="display:block;border:1px solid #ddd;border-radius:10px;padding:12px;margin:6px 0;font-size:16px"><input type="radio" name="poKitchensBand" value="More than 20" style="width:auto;margin:0 8px 0 0">More than 20</label>
+        </div>
+        <label>Billing / mailing address for the PO *</label><textarea id="poBilling" rows="3" placeholder="The address your district puts on the PO" style="width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;font-size:16px;margin:6px 0 10px"></textarea>
+        <label>Who should the agreement go to?</label>
+        <label class="small" style="display:block;margin:2px 0 6px;font-weight:400"><input type="checkbox" id="poSame" style="width:auto;margin-right:6px" onchange="poSameAsMe()">Same as me</label>
+        <label>Their name</label><input id="poAgreeName" type="text" autocomplete="name" placeholder="Name for the agreement">
+        <label>Their email</label><input id="poAgreeEmail" type="email" autocomplete="email" placeholder="Email for the agreement">
+        <label>Kitchen login emails (only if you have them handy)</label>
+        <p class="small" style="margin:0 0 4px">One email per kitchen — each kitchen gets its own login. Don't have them handy? Skip this, Mary will ask you for them.</p>
+        <textarea id="poKitchenEmails" rows="3" placeholder="One email per line" style="width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;font-size:16px;margin:6px 0 10px"></textarea>
+        <label>Anything else?</label><input id="poNotes" type="text" placeholder="Anything else Mary should know?">
+        <button type="button" class="primary" onclick="sendPoRequest()">✅ Send my PO request</button>
+        <div id="poStatus" class="small" style="margin-top:8px"></div>
+      </div>
       <p class="small" style="margin:10px 0 0;text-align:left">🔒 No ads, and I don't track people like other apps do. I don't sell your info, ever. I don't listen to conversations, and Buddy doesn't need message or contacts permission — none of that mess. The camera is only for barcode scans and photos you choose to take. On a real account, a label or paper photo you choose for the reader is sent to Buddy's reading service through Supabase so it can read it; a help photo only goes to me if you tap “Send this photo to Mary.” The school sign-in is an email and password. Team helpers join with a team code and their first name, and your team only sees its own kitchen. Your inventory is what your school puts in it, and I don't look at it. Buddy doesn't ask for card or bank info.</p>
     </div>
   </div>
@@ -3933,6 +3960,8 @@ async function removeOwnerPin(){
 // like always — nothing is created automatically.
 function toggleRequestForm(){const f=document.getElementById('requestForm');if(f)f.classList.toggle('hidden');}
 function openRequestForm(){const f=document.getElementById('requestForm');if(f){f.classList.remove('hidden');f.scrollIntoView({behavior:'smooth',block:'center'});}}
+function openPoForm(){const f=document.getElementById('poForm');if(f){f.classList.remove('hidden');f.scrollIntoView({behavior:'smooth',block:'center'});}}
+function poSameAsMe(){const same=document.getElementById('poSame');if(same&&same.checked){const n=document.getElementById('poAgreeName');const e=document.getElementById('poAgreeEmail');if(n)n.value=(document.getElementById('poName')?.value||'');if(e)e.value=(document.getElementById('poEmail')?.value||'');}}
 async function sendAccountRequest(){
  const name=(document.getElementById('reqName')?.value||'').trim();
  const email=(document.getElementById('reqEmail')?.value||'').trim();
@@ -3952,6 +3981,41 @@ async function sendAccountRequest(){
   const form=document.getElementById('requestForm');
   if(form)form.innerHTML='<p class="small" style="margin:0">✅ Got it — your request is in! Mary will make your account and email your login to <b>'+email.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</b>. Keep an eye on your inbox (and check spam, just in case).</p>';
  }catch(err){console.error('Account request error',err);if(st)st.textContent='That did not go through — check your connection and tap Send again.';}
+}
+// The PO door — a school that already said yes can ask for its PO right
+// from the login door and give Mary everything she needs for the paper in
+// one go. The request lands in the po_requests table (visitors can only add
+// a request, never read any back). No price is shown anywhere on the form —
+// the price comes from Mary, like always.
+async function sendPoRequest(){
+ const district=(document.getElementById('poDistrict')?.value||'').trim();
+ const name=(document.getElementById('poName')?.value||'').trim();
+ const email=(document.getElementById('poEmail')?.value||'').trim();
+ const bandEl=document.querySelector('input[name="poKitchensBand"]:checked');
+ const band=bandEl?bandEl.value:'';
+ const billing=(document.getElementById('poBilling')?.value||'').trim();
+ let agreeName=(document.getElementById('poAgreeName')?.value||'').trim();
+ let agreeEmail=(document.getElementById('poAgreeEmail')?.value||'').trim();
+ const same=document.getElementById('poSame');
+ if(same&&same.checked){agreeName=name;agreeEmail=email;}
+ const kitchenEmails=(document.getElementById('poKitchenEmails')?.value||'').trim();
+ const notes=(document.getElementById('poNotes')?.value||'').trim();
+ const st=document.getElementById('poStatus');
+ if(!district||!name||!email||!band||!billing){if(st)st.textContent='A few parts are still empty — district, your name, your email, how many kitchens, and the billing address are the ones Mary needs to make your paper.';return;}
+ if(email.indexOf('@')<1||email.indexOf('.')<0){if(st)st.textContent='That email does not look right — check it and try again.';return;}
+ if(agreeEmail&&(agreeEmail.indexOf('@')<1||agreeEmail.indexOf('.')<0)){if(st)st.textContent='The agreement email does not look right — check it, or leave it empty and Mary will ask.';return;}
+ if(st)st.textContent='Sending…';
+ try{
+  const {error}=await inventoryBuddySupabase.from('po_requests').insert({district:district,contact_name:name,contact_email:email,kitchens_band:band,billing_address:billing,agreement_name:agreeName||null,agreement_email:agreeEmail||null,kitchen_emails:kitchenEmails||null,notes:notes||null});
+  if(error)throw error;
+  // Ring Mary's email too (the same request-notify function the account
+  // door uses). A bonus, never a blocker — the request is already saved
+  // above, so any failure here is only logged and the visitor still gets
+  // the success message.
+  try{ await inventoryBuddySupabase.functions.invoke('request-notify',{body:{kind:'po',name:name,email:email,school:district,kitchens_band:band,billing_address:billing,agreement_name:agreeName,agreement_email:agreeEmail,kitchen_emails:kitchenEmails,notes:notes}}); }catch(notifyErr){ console.error('PO request notify error',notifyErr); }
+  const form=document.getElementById('poForm');
+  if(form)form.innerHTML='<p class="small" style="margin:0">✅ Got it — your PO request is in! Mary will make your paper (agreement + invoice) and email it to <b>'+email.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</b>. Keep an eye on your inbox (and check spam, just in case).</p>';
+ }catch(err){console.error('PO request error',err);if(st)st.textContent='That did not go through — check your connection and tap Send again.';}
 }
 // V28.30: Tell Mary — a pilot loading inventory who hits a problem can
 // holler at Mary from right inside the app. The tell-mary function emails
@@ -7291,6 +7355,397 @@ function guideParseCSV(text){
 })();
 
 </script>
+<script>
+/* ---------- Door counts, back office & paid-through lock (2026-12-23, staged) ----------
+   One self-contained block, in the same style as the Menu Test gate above:
+   nothing in the app above this line was changed except the peekSignIn
+   wrapper at the bottom of this block (the file's usual wrapping pattern).
+
+   LOOK COUNTS ("the buddy look counts like traffic"):
+   - Every tap on "Peek inside a sample school" fires buddy_count_look('peek')
+     into the door_events table. Fire-and-forget: if the count fails (or the
+     one-time setup SQL has not been pasted yet), the peek still opens —
+     the count is a bonus, never a blocker, same as the request-notify email.
+   - Info requests and PO requests are counted from the account_requests /
+     po_requests tables themselves (each row is one request).
+
+   PAID-THROUGH LOCK (per buddy-lock-plan-2026-12-21.md, warning-first):
+   - Mary sets each school's paid-through date in the Back Office below;
+     the dates live in the school_access table, keyed by the school's
+     account (login) email. She adds a school by the email it signs in with.
+   - The verdict comes from the buddy_access_status() database function:
+     'open', 'warning' (date within 14 days), or 'locked' (date passed).
+     The function answers for an account id (sign-in path) or for a team
+     owner's account id (helper path) and returns nothing but the verdict.
+   - WARNING: a plain banner at the top of the app, in the plan's words.
+   - LOCKED: a full-screen message-Mary screen. Nothing is deleted, no
+     sync is touched — the school's data stays exactly as it was, and
+     moving the date forward (or clearing it) reopens the same account.
+   - SAFETY, by construction: Mary's own account can never be locked
+     (the owner check below runs before any status lookup and forces
+     'open' even if a school_access row names her email); an account
+     with NO row, or a row with NO date, or an "always open" row is
+     always open; and if the status lookup fails for any reason the
+     account is treated as OPEN — a glitch must never lock out a school.
+   - Helpers follow their school (plan point 3): a team session checks
+     the kitchen owner's verdict. The check lives HERE, at the door —
+     the team join/sync code above is untouched. A locked kitchen shows
+     helpers the same message-Mary screen; the warning banner is only
+     shown to the school's own sign-in, not to helpers.
+   - The Back Office is owner-only, gated by the same email hash as the
+     Menu Test (GATE_HASH above): only Mary's sign-in ever builds it.
+*/
+(function(){
+  'use strict';
+  if(typeof inventoryBuddySupabase==='undefined')return;
+  var OWNER_HASH='adcbbd39b637bce5dbbf17f09be56a108c568b96ce0a8b825bdd0d6968d2bb10';
+  var PEEK_ADDR='affiliatefindstools+buddypeek@gmail.com';
+  var sb=inventoryBuddySupabase;
+
+  async function hashEmail(email){
+    if(!window.crypto||!crypto.subtle)return '';
+    var buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ib-menu-test:v1:'+String(email||'').trim().toLowerCase()));
+    return Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');
+  }
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function fmtDate(dstr){
+    if(!dstr)return '';
+    var p=String(dstr).slice(0,10).split('-');if(p.length!==3)return String(dstr);
+    var d=new Date(Number(p[0]),Number(p[1])-1,Number(p[2]));
+    return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  }
+  function fmtWhen(ts){
+    if(!ts)return '';
+    var d=new Date(ts);if(isNaN(d))return '';
+    return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+', '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+  }
+  function monthStartISO(){var d=new Date();d.setDate(1);d.setHours(0,0,0,0);return d.toISOString();}
+
+  /* ----- Look counts: count the peek tap, never block the peek ----- */
+  function buddyCountLook(kind){
+    try{
+      var p=sb.rpc('buddy_count_look',{p_kind:kind});
+      if(p&&typeof p.then==='function')p.then(function(){},function(){});
+    }catch(e){}
+  }
+  var peekPlain=window.peekSignIn;
+  if(typeof peekPlain==='function'){
+    window.peekSignIn=function(){
+      buddyCountLook('peek');
+      return peekPlain.apply(this,arguments);
+    };
+  }
+
+  /* ----- Paid-through verdict ----- */
+  async function accessStatus(userId){
+    try{
+      var r=await sb.rpc('buddy_access_status',{p_user_id:userId});
+      if(r&&!r.error&&r.data&&r.data.status)return r.data;
+    }catch(e){}
+    return {status:'open'}; /* any failure = open: never lock on a glitch */
+  }
+
+  /* ----- Locked screen + warning banner ----- */
+  var lockOv=null,warnBar=null,lastVerdictKey='';
+  function ensureLockOv(){
+    if(lockOv)return lockOv;
+    lockOv=document.createElement('div');
+    lockOv.id='ibLockOverlay';
+    lockOv.className='no-print';
+    lockOv.style.cssText='position:fixed;inset:0;background:rgba(20,40,30,.92);z-index:9990;display:flex;align-items:flex-start;justify-content:center;padding:18px;overflow:auto';
+    lockOv.innerHTML='<div class="card" style="max-width:520px;width:100%;margin-top:6vh;text-align:left">'
+      +'<h2 style="margin-top:0">⏰ Your Buddy time is up — for now</h2>'
+      +'<p id="ibLockText"></p>'
+      +'<p>Your counts and items are all still saved — <b>nothing is gone</b>. When your school is ready to keep going, message Mary and she will turn it right back on.</p>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">'
+      +'<a href="mailto:myinventorybuddy@outlook.com?subject=Inventory%20Buddy%20—%20our%20time%20ran%20out" style="text-decoration:none;flex:1;min-width:150px"><button type="button" class="primary" style="width:100%">💬 Message Mary</button></a>'
+      +'<button type="button" class="secondary" id="ibLockRecheck" style="flex:1;min-width:120px">🔄 Check again</button>'
+      +'<button type="button" class="secondary" id="ibLockLeave" style="flex:1;min-width:120px">Sign out</button>'
+      +'</div>'
+      +'<p class="small" style="margin-top:10px">Mary Davis · myinventorybuddy@outlook.com · (731) 358-5337</p>'
+      +'</div>';
+    document.body.appendChild(lockOv);
+    document.getElementById('ibLockRecheck').onclick=function(){ibAccessCheck(true);};
+    document.getElementById('ibLockLeave').onclick=function(){
+      if(teamCtxSafe()){ if(typeof leaveTeam==='function')leaveTeam(); }
+      else if(typeof cloudSignOut==='function'){ cloudSignOut(); }
+    };
+    return lockOv;
+  }
+  function teamCtxSafe(){ try{ return typeof teamCtx==='function' ? teamCtx() : null; }catch(e){ return null; } }
+  function showLocked(verdict,isTeam){
+    var ov=ensureLockOv();
+    var t=document.getElementById('ibLockText');
+    if(t){
+      t.textContent=isTeam
+        ? 'This school\u2019s Inventory Buddy time ran through '+fmtDate(verdict.paid_through)+'. Your manager can message Mary to turn it back on.'
+        : 'Your Inventory Buddy time ran through '+fmtDate(verdict.paid_through)+', so this account is resting for now.';
+    }
+    var leave=document.getElementById('ibLockLeave');
+    if(leave)leave.textContent=isTeam?'Leave team':'Sign out';
+    ov.style.display='flex';
+  }
+  function hideLocked(){ if(lockOv)lockOv.style.display='none'; }
+  function ensureWarnBar(){
+    if(warnBar)return warnBar;
+    warnBar=document.createElement('div');
+    warnBar.id='ibWarnBar';
+    warnBar.className='no-print';
+    warnBar.style.cssText='background:#fdf3d7;border:2px solid #c9930a;border-radius:12px;padding:12px 16px;margin:12px 0;font-size:15px';
+    var main=document.querySelector('main');
+    if(main&&main.firstChild)main.insertBefore(warnBar,main.firstChild);
+    else if(document.body)document.body.prepend(warnBar);
+    return warnBar;
+  }
+  function showWarning(verdict){
+    try{ if(sessionStorage.getItem('ibWarnOff')===String(verdict.paid_through))return; }catch(e){}
+    var bar=ensureWarnBar();
+    bar.innerHTML='⏰ <b>Your Inventory Buddy time runs through '+esc(fmtDate(verdict.paid_through))+'.</b> Message Mary if your school wants to keep it. '
+      +'<a href="mailto:myinventorybuddy@outlook.com?subject=Inventory%20Buddy%20—%20keeping%20our%20account">💬 Message Mary</a> '
+      +'<button type="button" class="secondary" id="ibWarnX" style="margin-left:8px;padding:2px 10px">✕</button>';
+    bar.style.display='block';
+    var x=document.getElementById('ibWarnX');
+    if(x)x.onclick=function(){ bar.style.display='none'; try{sessionStorage.setItem('ibWarnOff',String(verdict.paid_through));}catch(e){} };
+  }
+  function hideWarning(){ if(warnBar)warnBar.style.display='none'; }
+
+  /* ----- The check: runs on sign-in, on load, and every minute ----- */
+  var checking=false;
+  async function ibAccessCheck(force){
+    if(checking)return; checking=true;
+    try{
+      var r=await sb.auth.getUser();
+      var user=r&&r.data&&r.data.user;
+      if(!user){ hideLocked(); hideWarning(); removeOffice(); lastVerdictKey=''; return; }
+      var ctx=teamCtxSafe();
+      if(ctx&&ctx.ownerId&&!user.email){
+        /* Helper session: the kitchen owner's verdict governs. */
+        var tv=await accessStatus(ctx.ownerId);
+        lastVerdictKey='team:'+ctx.ownerId+':'+tv.status;
+        if(tv.status==='locked'){ showLocked(tv,true); }
+        else hideLocked();
+        hideWarning(); /* helpers are not shown the warning banner */
+        removeOffice();
+        return;
+      }
+      if(!user.email){ hideLocked(); hideWarning(); return; }
+      if(String(user.email).toLowerCase()===PEEK_ADDR){ hideLocked(); hideWarning(); removeOffice(); return; }
+      var isOwner=(await hashEmail(user.email))===OWNER_HASH;
+      if(isOwner){
+        /* Mary's own account can never be locked — forced open here,
+           before any status lookup, whatever any table says. */
+        hideLocked(); hideWarning();
+        buildOffice(user);
+        return;
+      }
+      removeOffice();
+      var v=await accessStatus(user.id);
+      lastVerdictKey='acct:'+user.id+':'+v.status+':'+(v.paid_through||'');
+      if(v.status==='locked'){ showLocked(v,false); hideWarning(); }
+      else if(v.status==='warning'){ hideLocked(); showWarning(v); }
+      else { hideLocked(); hideWarning(); }
+    }catch(e){
+      /* On any surprise, err on the side of open. */
+      hideLocked(); hideWarning();
+    }finally{ checking=false; }
+  }
+
+  /* ----- Back office (owner only) ----- */
+  var officeCard=null,officeUser=null,officeBusy=false;
+  function buildOffice(user){
+    officeUser=user;
+    if(officeCard){ loadOffice(); return; }
+    var anchor=document.getElementById('cloudSyncCard');
+    if(!anchor||!anchor.parentNode)return;
+    var sec=document.createElement('section');
+    sec.className='card no-print';
+    sec.id='ibOfficeCard';
+    sec.innerHTML='<h2 style="margin-top:0">🏢 Back Office</h2>'
+      +'<p class="small" style="margin-top:0">Only your account sees this, Mary. The door counts, the requests, and every school\u2019s paid-through date — all in one place.</p>'
+      +'<h3>👀 Who\u2019s looking — the door counts</h3>'
+      +'<div id="ibOfficeCounts" class="small">Loading the counts…</div>'
+      +'<h3 style="margin-top:16px">📩 Info requests</h3>'
+      +'<div id="ibOfficeInfo" class="small">Loading…</div>'
+      +'<h3 style="margin-top:16px">✅ PO requests</h3>'
+      +'<div id="ibOfficePo" class="small">Loading…</div>'
+      +'<h3 style="margin-top:16px">🏫 Schools &amp; paid-through dates</h3>'
+      +'<p class="small" style="margin-top:0">The lock only ever acts on a date you set here. <b>No date = stays open.</b> A school gets a kind warning inside Buddy for the last 14 days, then the message-Mary screen on the day after its date. Paying (or moving the date) turns the same account right back on — nothing is ever deleted.</p>'
+      +'<div id="ibOfficeSchools" class="small">Loading…</div>'
+      +'<div style="border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:12px;text-align:left">'
+      +'<b>Add a school</b>'
+      +'<label>School / district name</label><input id="ibAddLabel" type="text" placeholder="Example: Trenton — Peabody High kitchen">'
+      +'<label>Login email — the email that kitchen signs in with</label><input id="ibAddEmail" type="email" placeholder="you@example.com">'
+      +'<label>Paid through</label><input id="ibAddDate" type="date">'
+      +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="ibAddNever"> Always open — never lock this one</label>'
+      +'<div class="row" style="margin-top:8px"><button type="button" class="primary" id="ibAddBtn">➕ Add school</button></div>'
+      +'<div id="ibAddStatus" class="small" style="margin-top:6px"></div>'
+      +'</div>'
+      +'<div class="row" style="margin-top:12px"><button type="button" class="secondary" id="ibOfficeRefresh">🔄 Refresh</button></div>'
+      +'<div id="ibOfficeStatus" class="small" style="margin-top:6px"></div>';
+    anchor.parentNode.insertBefore(sec,anchor.nextSibling);
+    officeCard=sec;
+    document.getElementById('ibOfficeRefresh').onclick=function(){ loadOffice(); };
+    document.getElementById('ibAddBtn').onclick=addSchool;
+    loadOffice();
+  }
+  function removeOffice(){ if(officeCard){ officeCard.remove(); officeCard=null; } officeUser=null; }
+
+  function countLine(icon,label,total,month){
+    return '<div style="font-size:16px;margin-top:4px">'+icon+' '+esc(label)+': <b>'+total+'</b> all together · <b>'+month+'</b> this month</div>';
+  }
+  async function countOf(table,filters){
+    var q=sb.from(table).select('*',{count:'exact',head:true});
+    if(filters)q=filters(q);
+    var r=await q;
+    if(r.error)throw r.error;
+    return r.count||0;
+  }
+  async function loadOffice(){
+    if(!officeCard||officeBusy)return; officeBusy=true;
+    var st=document.getElementById('ibOfficeStatus'); if(st)st.textContent='';
+    try{ await loadCounts(); }catch(e){}
+    try{ await loadInfoList(); }catch(e){}
+    try{ await loadPoList(); }catch(e){}
+    try{ await loadSchools(); }catch(e){}
+    officeBusy=false;
+  }
+  async function loadCounts(){
+    var box=document.getElementById('ibOfficeCounts'); if(!box)return;
+    var ms=monthStartISO(),html='';
+    try{
+      var pt=await countOf('door_events',function(q){return q.eq('kind','peek');});
+      var pm=await countOf('door_events',function(q){return q.eq('kind','peek').gte('created_at',ms);});
+      html+=countLine('👀','Peeks inside the sample school',pt,pm);
+    }catch(e){ html+='<div>👀 Peeks: couldn\u2019t load — the one-time back-office setup paste may still be waiting.</div>'; }
+    try{
+      var it=await countOf('account_requests');
+      var im=await countOf('account_requests',function(q){return q.gte('created_at',ms);});
+      html+=countLine('📩','Info requests',it,im);
+    }catch(e){ html+='<div>📩 Info requests: couldn\u2019t load.</div>'; }
+    try{
+      var ot=await countOf('po_requests');
+      var om=await countOf('po_requests',function(q){return q.gte('created_at',ms);});
+      html+=countLine('✅','PO requests',ot,om);
+    }catch(e){ html+='<div>✅ PO requests: not set up yet (that table comes with the PO door\u2019s own setup paste).</div>'; }
+    box.innerHTML=html;
+  }
+  async function loadInfoList(){
+    var box=document.getElementById('ibOfficeInfo'); if(!box)return;
+    try{
+      var r=await sb.from('account_requests').select('name,email,school,state,created_at').order('created_at',{ascending:false}).limit(10);
+      if(r.error)throw r.error;
+      var rows=r.data||[];
+      if(!rows.length){ box.textContent='No info requests yet.'; return; }
+      box.innerHTML=rows.map(function(x){
+        return '<div style="border-top:1px solid #eee;padding:6px 0"><b>'+esc(x.name||'')+'</b> — '+esc(x.school||'')+(x.state?' ('+esc(x.state)+')':'')
+          +'<br>'+esc(x.email||'')+' · '+esc(fmtWhen(x.created_at))+'</div>';
+      }).join('');
+    }catch(e){ box.textContent='Couldn\u2019t load the info requests.'; }
+  }
+  async function loadPoList(){
+    var box=document.getElementById('ibOfficePo'); if(!box)return;
+    try{
+      var r=await sb.from('po_requests').select('district,contact_name,contact_email,kitchens_band,created_at').order('created_at',{ascending:false}).limit(10);
+      if(r.error)throw r.error;
+      var rows=r.data||[];
+      if(!rows.length){ box.textContent='No PO requests yet.'; return; }
+      box.innerHTML=rows.map(function(x){
+        return '<div style="border-top:1px solid #eee;padding:6px 0"><b>'+esc(x.district||'')+'</b> — '+esc(x.contact_name||'')
+          +(x.kitchens_band?' · '+esc(x.kitchens_band)+' kitchens':'')
+          +'<br>'+esc(x.contact_email||'')+' · '+esc(fmtWhen(x.created_at))+'</div>';
+      }).join('');
+    }catch(e){ box.textContent='PO requests aren\u2019t set up yet — that table comes with the PO door\u2019s own setup paste.'; }
+  }
+  function schoolStatus(row){
+    if(row.never_lock)return {pill:'💚 Always open',color:'#177245'};
+    if(!row.paid_through)return {pill:'Open — no date set',color:'#177245'};
+    var p=String(row.paid_through).slice(0,10).split('-');
+    var due=new Date(Number(p[0]),Number(p[1])-1,Number(p[2]));
+    var today=new Date(); today.setHours(0,0,0,0);
+    var days=Math.round((due-today)/86400000);
+    if(days<0)return {pill:'🔒 Time up — locked',color:'#b02a37'};
+    if(days<=14)return {pill:'⚠️ Warning — runs through '+fmtDate(row.paid_through),color:'#c9930a'};
+    return {pill:'Open through '+fmtDate(row.paid_through),color:'#177245'};
+  }
+  async function loadSchools(){
+    var box=document.getElementById('ibOfficeSchools'); if(!box)return;
+    try{
+      var r=await sb.from('school_access').select('*').order('label',{ascending:true});
+      if(r.error)throw r.error;
+      var rows=r.data||[];
+      if(!rows.length){ box.innerHTML='No schools on the list yet. Add each school below by the email it signs in with. <b>Everybody stays open until you set a date.</b>'; return; }
+      box.innerHTML='';
+      rows.forEach(function(row){ box.appendChild(schoolRow(row)); });
+    }catch(e){ box.textContent='Couldn\u2019t load the schools — the one-time back-office setup paste may still be waiting.'; }
+  }
+  function schoolRow(row){
+    var st=schoolStatus(row);
+    var wrap=document.createElement('div');
+    wrap.style.cssText='border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:10px;text-align:left';
+    wrap.innerHTML='<b>'+esc(row.label||row.account_email)+'</b> '
+      +'<span style="color:'+st.color+';font-weight:700">'+esc(st.pill)+'</span>'
+      +'<div class="small">'+esc(row.account_email)+'</div>'
+      +'<label>School / district name</label><input type="text" class="ibRowLabel" value="'+esc(row.label||'')+'">'
+      +'<label>Paid through</label><input type="date" class="ibRowDate" value="'+esc(row.paid_through||'')+'">'
+      +'<label class="small" style="display:block;margin-top:8px"><input type="checkbox" class="ibRowNever" '+(row.never_lock?'checked':'')+'> Always open — never lock this one</label>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
+      +'<button type="button" class="primary ibRowSave">💾 Save</button>'
+      +'<button type="button" class="secondary ibRowRemove">Remove from list</button>'
+      +'</div><div class="small ibRowStatus" style="margin-top:6px"></div>';
+    var statusEl=wrap.querySelector('.ibRowStatus');
+    wrap.querySelector('.ibRowSave').onclick=async function(){
+      var date=wrap.querySelector('.ibRowDate').value||null;
+      var never=wrap.querySelector('.ibRowNever').checked;
+      var label=wrap.querySelector('.ibRowLabel').value.trim();
+      statusEl.textContent='Saving…';
+      try{
+        var u=await sb.from('school_access').update({label:label||null,paid_through:date,never_lock:never,updated_at:new Date().toISOString()}).eq('id',row.id);
+        if(u.error)throw u.error;
+        statusEl.textContent='✅ Saved.';
+        loadSchools();
+      }catch(e){ statusEl.textContent='That did not save — check your connection and try again.'; }
+    };
+    wrap.querySelector('.ibRowRemove').onclick=async function(){
+      if(!window.confirm('Take '+(row.label||row.account_email)+' off the list? With no date on the list, that account stays open.'))return;
+      statusEl.textContent='Removing…';
+      try{
+        var d=await sb.from('school_access').delete().eq('id',row.id);
+        if(d.error)throw d.error;
+        loadSchools();
+      }catch(e){ statusEl.textContent='That did not go through — try again.'; }
+    };
+    return wrap;
+  }
+  async function addSchool(){
+    var label=(document.getElementById('ibAddLabel').value||'').trim();
+    var email=(document.getElementById('ibAddEmail').value||'').trim().toLowerCase();
+    var date=document.getElementById('ibAddDate').value||null;
+    var never=document.getElementById('ibAddNever').checked;
+    var st=document.getElementById('ibAddStatus');
+    if(!email||email.indexOf('@')<0){ st.textContent='Type the school\u2019s login email first — that\u2019s how Buddy knows which account the date belongs to.'; return; }
+    if((await hashEmail(email))===OWNER_HASH){ st.textContent='That\u2019s your own account — yours never locks, so it doesn\u2019t need a date. 💚'; return; }
+    st.textContent='Adding…';
+    try{
+      var r=await sb.from('school_access').insert({account_email:email,label:label||null,paid_through:date,never_lock:never});
+      if(r.error)throw r.error;
+      st.textContent='✅ Added.';
+      document.getElementById('ibAddLabel').value='';
+      document.getElementById('ibAddEmail').value='';
+      document.getElementById('ibAddDate').value='';
+      document.getElementById('ibAddNever').checked=false;
+      loadSchools();
+    }catch(e){
+      st.textContent='That did not add — if this school is already on the list, edit its row above instead.';
+    }
+  }
+
+  /* ----- Hooks: same shape as the Menu Test gate ----- */
+  sb.auth.onAuthStateChange(function(){ setTimeout(function(){ ibAccessCheck(false); },300); });
+  setTimeout(function(){ ibAccessCheck(false); },800);
+  setInterval(function(){ ibAccessCheck(false); },60000);
+})();
+</script>
+
 </body>
 
 </html>

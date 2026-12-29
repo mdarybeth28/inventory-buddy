@@ -481,7 +481,7 @@ body.peek-mode #signedInBox,body.peek-mode #businessSetup,body.peek-mode #firstL
 <button type="button" class="secondary" onclick="printInventory()">🖨️ Print Inventory</button>
 <label>Restore backup</label><input type="file" accept=".json" onchange="restore(event)">
 </details>
-<div class="card small no-print">Version 28.65</div>
+<div class="card small no-print">Version 28.66</div>
 <section id="invPrint"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -7814,13 +7814,16 @@ function guideParseCSV(text){
       the look view, no save, nothing that writes to a kitchen's data.
       Kitchen sign-ins keep working exactly as they do today.
 
-   3. "District masters" — a small extra section this block appends
-      inside Mary's Back Office (owner-only, same email hash as the
-      Back Office itself): Mary adds a master once, by the email they
-      sign in with, and from then on the master runs their own
-      kitchens. It lives inside #ibOfficeCard, so the Spanish walker
-      skips it like the rest of the Back Office — Mary's screens stay
-      English, the master's own card translates like the rest of Buddy.
+   3. District masters, folded into the schools list (2026-12-29,
+      Mary's Dec 25 "one place for all" call): there is NO separate
+      masters section anymore. Each district's own row in the Back
+      Office schools list carries its master — Mary adds the master
+      right on the row, by the email they sign in with, and the row
+      shows the kitchens-paid number and how many kitchens the master
+      has added. The master's district_label is the row's own label,
+      taken at add time. It lives inside #ibOfficeCard, so the Spanish
+      walker skips it like the rest of the Back Office — Mary's screens
+      stay English, the master's own card translates like the rest.
 
    Paid-through / lock: untouched. school_access still keys on each
    account's own login email and buddy_access_status still answers;
@@ -7831,7 +7834,7 @@ function guideParseCSV(text){
    6). The number lives on the master's row (district_masters
    .kitchens_paid, added by kitchens-count.sql). The master sees it on
    the My District card ("Kitchens in your plan: 3 — you've added 2"),
-   Mary sees and changes it in the District masters section, and the
+   Mary sees and changes it on the district's own schools-list row, and the
    Add-school button stops at the number — politely here in the app
    (fresh count first), and for real in the database rule, which
    refuses the insert past the number no matter what asks. A master
@@ -8066,107 +8069,166 @@ function guideParseCSV(text){
     }
   }
 
-  /* ----- 3) District masters, inside Mary's Back Office ----- */
-  function addMastersToOffice(){
-    var body=document.getElementById('ibOfficeBody');
-    if(!body||document.getElementById('ibMastersBox'))return;
-    var box=document.createElement('div');
-    box.id='ibMastersBox';
-    box.innerHTML='<h3 style="margin-top:16px">🏫 District masters</h3>'
-      +'<p class="small" style="margin-top:0">A master is the district person (like Robbie) who gets ONE sign-in for the whole district. Add them once, here, by the email they sign in with — from then on they add their own kitchens under <b>My District</b> and can look at their schools\u2019 counts. They can never change a kitchen\u2019s numbers, and they only ever see their own district. Paid-through dates stay right where they are, in the schools list above. Also put in how many kitchens they paid for — they see that number on their card, and Buddy stops them at it.</p>'
-      +'<div id="ibMastersList" class="small">Loading…</div>'
-      +'<div style="border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:12px;text-align:left">'
-      +'<b>Add a master</b>'
-      +'<label>District name</label><input id="ibMasterLabel" type="text" placeholder="Example: Huntingdon">'
-      +'<label>Kitchens paid for</label><input id="ibMasterKitchens" type="number" min="0" step="1" inputmode="numeric" placeholder="Example: 3">'
-      +'<label>Master email — the email they sign in with</label><input id="ibMasterEmail" type="email" placeholder="you@example.com">'
-      +'<div class="row" style="margin-top:8px"><button type="button" class="primary" id="ibMasterAddBtn">➕ Add master</button></div>'
-      +'<div id="ibMasterAddStatus" class="small" style="margin-top:6px"></div>'
-      +'</div>';
-    var ibRefreshBtn=document.getElementById('ibOfficeRefresh');
-    var ibRefreshRow=ibRefreshBtn?ibRefreshBtn.parentNode:null;
-    if(ibRefreshRow&&ibRefreshRow.parentNode===body){ body.insertBefore(box,ibRefreshRow); }
-    else{ body.appendChild(box); }
-    document.getElementById('ibMasterAddBtn').onclick=addMaster;
-    loadMasters();
+  /* ----- 3) District masters, folded into the schools list -----
+     (2026-12-29 fold-in — Mary's Dec 25 "one place for all" call.
+     The separate District masters section is GONE. Each district's
+     own row in the schools list now carries its master: the row shows
+     who the master is, how many kitchens they paid for, and how many
+     kitchens they've added — and Mary adds a master right on the row.
+     The master's district_label is the row's own label, taken at add
+     time, so there's nothing to retype and nothing to mismatch.
+     district_masters and district_links are unchanged; the master's
+     own My District card is unchanged. Back Office only, English only,
+     like the rest of the office.) */
+  var mastersCache=null, linksCache=null, mastersObs=null, mastersObsBox=null;
+  function normLabel(s){ return String(s||'').trim().toLowerCase(); }
+  function masterForLabel(label){
+    if(!mastersCache)return null;
+    var want=normLabel(label);
+    for(var i=0;i<mastersCache.length;i++){
+      if(normLabel(mastersCache[i].district_label)===want)return mastersCache[i];
+    }
+    return null;
+  }
+  function masterAddedCount(masterEmail){
+    if(!linksCache)return 0;
+    var em=String(masterEmail||'').toLowerCase(), n=0;
+    linksCache.forEach(function(l){ if(String(l.master_email||'').toLowerCase()===em)n++; });
+    return n;
+  }
+  function officeSchoolRows(box){
+    var out=[];
+    if(!box)return out;
+    for(var i=0;i<box.children.length;i++){
+      var r=box.children[i];
+      if(r.querySelector&&r.querySelector('.ibRowEdit'))out.push(r);
+    }
+    return out;
+  }
+  function officeRowLabel(row){
+    var b=row.querySelector('b');
+    return b?b.textContent.trim():'';
   }
   async function loadMasters(){
-    var box=document.getElementById('ibMastersList'); if(!box)return;
     try{
       var r=await sb.from('district_masters').select('*').order('district_label',{ascending:true});
       if(r.error)throw r.error;
-      var rows=r.data||[];
-      if(!rows.length){ box.innerHTML='No masters yet. Add the first one below — it only takes their email.'; return; }
-      box.innerHTML='';
-      rows.forEach(function(row){
-        var wrap=document.createElement('div');
-        wrap.style.cssText='border:1px solid #dfe5ef;border-radius:12px;padding:12px;margin-top:10px;text-align:left';
-        wrap.innerHTML='<b>'+esc(row.district_label||row.master_email)+'</b>'
-          +'<div class="small">'+esc(row.master_email)+'</div>'
-          +'<div class="small">Kitchens paid for: <b class="ibMasterKitchensShown">'+(row.kitchens_paid===null||row.kitchens_paid===undefined?'not set yet':row.kitchens_paid)+'</b></div>'
-          +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
-          +'<input type="number" class="ibMasterKitchensEdit" min="0" step="1" inputmode="numeric" style="max-width:120px" value="'+(row.kitchens_paid===null||row.kitchens_paid===undefined?'':row.kitchens_paid)+'" placeholder="Kitchens">'
-          +'<button type="button" class="secondary ibMasterSaveNum">Save number</button>'
-          +'<button type="button" class="secondary ibMasterRemove">Remove</button></div>'
-          +'<div class="small ibMasterRowStatus" style="margin-top:6px"></div>';
-        var statusEl=wrap.querySelector('.ibMasterRowStatus');
-        wrap.querySelector('.ibMasterSaveNum').onclick=async function(){
-          var raw=(wrap.querySelector('.ibMasterKitchensEdit').value||'').trim();
-          var val=null;
-          if(raw!==''){
-            var nv=Number(raw);
-            if(!isFinite(nv)||nv<0||Math.floor(nv)!==nv){ statusEl.textContent='Whole numbers only — 0 or more. Or clear the box to leave it not set.'; return; }
-            val=nv;
-          }
-          statusEl.textContent='Saving…';
-          try{
-            var u=await sb.from('district_masters').update({kitchens_paid:val}).eq('id',row.id);
-            if(u.error)throw u.error;
-            row.kitchens_paid=val;
-            var shown=wrap.querySelector('.ibMasterKitchensShown');
-            if(shown)shown.textContent=(val===null?'not set yet':String(val));
-            statusEl.textContent='✅ Saved.';
-          }catch(e){ statusEl.textContent='That did not save — try again.'; }
-        };
-        wrap.querySelector('.ibMasterRemove').onclick=async function(){
-          if(!window.confirm('Take this master off the list? Their kitchens keep everything — the master door just closes for them.'))return;
-          statusEl.textContent='Removing…';
-          try{
-            var d=await sb.from('district_masters').delete().eq('id',row.id);
-            if(d.error)throw d.error;
-            loadMasters();
-          }catch(e){ statusEl.textContent='That did not go through — try again.'; }
-        };
-        box.appendChild(wrap);
-      });
-    }catch(e){ box.textContent='Couldn\u2019t load the masters — the one-time district setup paste may still be waiting.'; }
+      mastersCache=r.data||[];
+      var q=await sb.from('district_links').select('master_email,kitchen_email');
+      linksCache=q.error?[]:(q.data||[]);
+    }catch(e){ mastersCache=null; linksCache=null; }
+    decorateMasterRows();
   }
-  async function addMaster(){
-    var label=(document.getElementById('ibMasterLabel').value||'').trim();
-    var email=(document.getElementById('ibMasterEmail').value||'').trim().toLowerCase();
-    var kRaw=(document.getElementById('ibMasterKitchens').value||'').trim();
-    var st=document.getElementById('ibMasterAddStatus');
-    if(!email||email.indexOf('@')<0){ st.textContent='Type the master\u2019s sign-in email first.'; return; }
-    var kitchens=null;
-    if(kRaw!==''){
-      var kn=Number(kRaw);
-      if(!isFinite(kn)||kn<0||Math.floor(kn)!==kn){ st.textContent='Kitchens paid for has to be a whole number — 0 or more. Or leave it blank and set it on their row later.'; return; }
-      kitchens=kn;
+  function decorateMasterRows(){
+    var box=document.getElementById('ibOfficeSchools');
+    if(!box)return;
+    var rows=officeSchoolRows(box);
+    if(rows.length&&!document.getElementById('ibMasterNote')){
+      var note=document.createElement('div');
+      note.id='ibMasterNote';
+      note.className='small';
+      note.style.cssText='margin-top:8px';
+      note.textContent='🏫 Each district\u2019s master lives right on its row below — add them once, by the email they sign in with, with how many kitchens they paid for. They add their own kitchens under My District and can look at counts, never change them.';
+      box.insertBefore(note,box.firstChild);
     }
-    if((await hashEmail(email))===OWNER_HASH){ st.textContent='That\u2019s your own account — you already see everything in the Back Office. 💚'; return; }
-    st.textContent='Adding…';
-    try{
-      var r=await sb.from('district_masters').insert({master_email:email,district_label:label||null,kitchens_paid:kitchens});
-      if(r.error)throw r.error;
-      st.textContent='✅ Added.';
-      document.getElementById('ibMasterLabel').value='';
-      document.getElementById('ibMasterKitchens').value='';
-      document.getElementById('ibMasterEmail').value='';
-      loadMasters();
-    }catch(e){
-      if(e&&(e.code==='23505'||/duplicate|unique/i.test(String(e.message||''))))st.textContent='That email is already a master.';
-      else st.textContent='That did not add — if the one-time district setup paste hasn\u2019t run yet, that\u2019s all it is; run it and try again.';
+    rows.forEach(function(rowEl){
+      var old=rowEl.querySelector('.ibRowMaster');
+      if(old)old.parentNode.removeChild(old);
+      var label=officeRowLabel(rowEl);
+      var panel=document.createElement('div');
+      panel.className='ibRowMaster';
+      panel.style.cssText='border-top:1px dashed #dfe5ef;margin-top:10px;padding-top:10px';
+      if(mastersCache===null){
+        panel.innerHTML='<div class="small">🏫 District master: couldn\u2019t load — the one-time district setup paste may still be waiting.</div>';
+      }else{
+        var m=masterForLabel(label);
+        panel.appendChild(m?masterPanelBody(m):masterAddBody(label));
+      }
+      rowEl.appendChild(panel);
+    });
+  }
+  function masterPanelBody(m){
+    var wrap=document.createElement('div');
+    wrap.innerHTML='<div class="small">🏫 <b>District master:</b> '+esc(m.master_email)+'</div>'
+      +'<div class="small">Kitchens paid for: <b class="ibMasterKitchensShown">'+(m.kitchens_paid===null||m.kitchens_paid===undefined?'not set yet':m.kitchens_paid)+'</b> · Kitchens added: <b>'+masterAddedCount(m.master_email)+'</b></div>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">'
+      +'<input type="number" class="ibMasterKitchensEdit" min="0" step="1" inputmode="numeric" style="max-width:120px" value="'+(m.kitchens_paid===null||m.kitchens_paid===undefined?'':m.kitchens_paid)+'" placeholder="Kitchens">'
+      +'<button type="button" class="secondary ibMasterSaveNum">Save number</button>'
+      +'<button type="button" class="secondary ibMasterRemove">Remove master</button></div>'
+      +'<div class="small ibMasterRowStatus" style="margin-top:6px"></div>';
+    var statusEl=wrap.querySelector('.ibMasterRowStatus');
+    wrap.querySelector('.ibMasterSaveNum').onclick=async function(){
+      var raw=(wrap.querySelector('.ibMasterKitchensEdit').value||'').trim();
+      var val=null;
+      if(raw!==''){
+        var nv=Number(raw);
+        if(!isFinite(nv)||nv<0||Math.floor(nv)!==nv){ statusEl.textContent='Whole numbers only — 0 or more. Or clear the box to leave it not set.'; return; }
+        val=nv;
+      }
+      statusEl.textContent='Saving…';
+      try{
+        var u=await sb.from('district_masters').update({kitchens_paid:val}).eq('id',m.id);
+        if(u.error)throw u.error;
+        statusEl.textContent='✅ Saved.';
+        loadMasters();
+      }catch(e){ statusEl.textContent='That did not save — try again.'; }
+    };
+    wrap.querySelector('.ibMasterRemove').onclick=async function(){
+      if(!window.confirm('Take this master off the list? Their kitchens keep everything — the master door just closes for them.'))return;
+      statusEl.textContent='Removing…';
+      try{
+        var d=await sb.from('district_masters').delete().eq('id',m.id);
+        if(d.error)throw d.error;
+        loadMasters();
+      }catch(e){ statusEl.textContent='That did not go through — try again.'; }
+    };
+    return wrap;
+  }
+  function masterAddBody(label){
+    var wrap=document.createElement('div');
+    wrap.innerHTML='<div class="small">🏫 <b>No district master yet</b> for this district.</div>'
+      +'<label>Master email — the email they sign in with</label><input type="email" class="ibMasterNewEmail" placeholder="you@example.com">'
+      +'<label>Kitchens paid for</label><input type="number" class="ibMasterNewKitchens" min="0" step="1" inputmode="numeric" placeholder="Example: 3">'
+      +'<div class="row" style="margin-top:8px"><button type="button" class="primary ibMasterAddBtn">➕ Add master</button></div>'
+      +'<div class="small ibMasterAddStatus" style="margin-top:6px"></div>';
+    var st=wrap.querySelector('.ibMasterAddStatus');
+    wrap.querySelector('.ibMasterAddBtn').onclick=async function(){
+      var email=(wrap.querySelector('.ibMasterNewEmail').value||'').trim().toLowerCase();
+      var kRaw=(wrap.querySelector('.ibMasterNewKitchens').value||'').trim();
+      if(!email||email.indexOf('@')<0){ st.textContent='Type the master\u2019s sign-in email first.'; return; }
+      var kitchens=null;
+      if(kRaw!==''){
+        var kn=Number(kRaw);
+        if(!isFinite(kn)||kn<0||Math.floor(kn)!==kn){ st.textContent='Kitchens paid for has to be a whole number — 0 or more. Or leave it blank and set it on the row later.'; return; }
+        kitchens=kn;
+      }
+      if((await hashEmail(email))===OWNER_HASH){ st.textContent='That\u2019s your own account — you already see everything in the Back Office. 💚'; return; }
+      st.textContent='Adding…';
+      try{
+        var r=await sb.from('district_masters').insert({master_email:email,district_label:label||null,kitchens_paid:kitchens});
+        if(r.error)throw r.error;
+        st.textContent='✅ Added.';
+        loadMasters();
+      }catch(e){
+        if(e&&(e.code==='23505'||/duplicate|unique/i.test(String(e.message||''))))st.textContent='That email is already a master.';
+        else st.textContent='That did not add — if the one-time district setup paste hasn\u2019t run yet, that\u2019s all it is; run it and try again.';
+      }
+    };
+    return wrap;
+  }
+  function addMastersToRows(){
+    var box=document.getElementById('ibOfficeSchools');
+    if(!box)return;
+    if(mastersObsBox!==box){
+      if(mastersObs)mastersObs.disconnect();
+      if(window.MutationObserver){
+        mastersObs=new MutationObserver(function(){ decorateMasterRows(); });
+        mastersObs.observe(box,{childList:true});
+      }
+      mastersObsBox=box;
     }
+    if(mastersCache===null)loadMasters();
+    else decorateMasterRows();
   }
 
   /* ----- The check: who is signed in, and what do they get? ----- */
@@ -8183,9 +8245,9 @@ function guideParseCSV(text){
       if(isOwner){
         /* Mary's door is the Back Office; the masters list rides in it. */
         removeMasterCard(); builtFor='';
-        addMastersToOffice();
-        setTimeout(addMastersToOffice,1500);
-        setTimeout(addMastersToOffice,4000);
+        addMastersToRows();
+        setTimeout(addMastersToRows,1500);
+        setTimeout(addMastersToRows,4000);
         return;
       }
       if(builtFor===email&&masterCard)return;
